@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KICKING SNIPER</title>
+<meta name="claude:search" content="A WebXR kicking game for VR headsets, playable with a controller strapped to the foot: kick a big yellow ball from three platforms at stacks of giant cans riding a conveyor belt and knock them down for points. Includes a course editor for can stacks, point settings, control settings and a local high score table. Also playable in a desktop browser with the mouse. Similar to carnival can-knockdown and target games.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton+SC&family=Archivo+Black&family=M+PLUS+Rounded+1c:wght@800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a0f24;--panel:#121a3d;--line:#2b3a78;--acc:#ffd21f;--acc2:#ff3d6e;--ink:#eef2ff;--mut:#a3aedb}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow:hidden}
+canvas#gl{position:fixed;inset:0;display:block;width:100%;height:100%}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#menu{position:fixed;inset:0;overflow:auto;background:linear-gradient(180deg,rgba(6,10,30,.80),rgba(6,10,30,.95));padding:18px 16px 80px;z-index:5}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font:900 clamp(32px,6vw,52px)/1.05 "Arial Black",Impact,system-ui,sans-serif;margin:6px 0 2px;color:var(--acc);letter-spacing:.01em;text-shadow:0 3px 0 #b3123f}
+.sub{color:var(--mut);margin:0 0 14px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+nav button{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:9px 16px;min-height:44px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--acc);color:#1a1200;border-color:var(--acc);font-weight:700}
+section.tab{display:none;background:rgba(18,26,61,.92);border:1px solid var(--line);border-radius:14px;padding:18px}
+section.tab.on{display:block}
+h2{font-size:20px;margin:0 0 10px}
+h3{font-size:16px;margin:14px 0 6px}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:14px}
+input[type=text],input[type=number],select{background:#0b1130;border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;width:100%;max-width:340px;font-size:16px}
+input[type=range]{width:100%;max-width:340px}
+.row{display:flex;flex-wrap:wrap;gap:14px 24px}
+.row>div{flex:1 1 220px}
+.big{background:var(--acc);color:#1a1200;border:0;border-radius:12px;padding:14px 22px;font-weight:800;font-size:18px;min-height:52px;cursor:pointer}
+.big.alt{background:#2a3a8a;color:var(--ink)}
+.big:disabled{opacity:.45;cursor:not-allowed}
+.btn{background:#1f2b66;border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer}
+.btn:hover,.big:hover{filter:brightness(1.1)}
+:focus-visible{outline:3px solid #7fd4ff;outline-offset:2px}
+.note{color:var(--mut);font-size:14px}
+.warn{color:#ffb4b4;font-size:13px}
+.ok{color:#9be89b;font-size:13px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left}
+th{color:var(--mut);font-weight:600;font-size:14px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<div id="menu">
+ <div class="wrap">
+  <h1>KICKING SNIPER</h1>
+  <p class="sub">流れてくる巨大缶タワーを、黄色いボールを蹴って倒すVRゲーム</p>
+  <nav id="tabs">
+   <button data-tab="play" aria-selected="true">プレイ</button>
+   <button data-tab="course">缶の配置</button>
+   <button data-tab="points">ポイント・時間・重さ</button>
+   <button data-tab="controls">操作設定</button>
+   <button data-tab="scores">ハイスコア</button>
+   <button data-tab="help">遊び方</button>
+  </nav>
+
+  <section class="tab on" id="tab-play">
+   <div class="row">
+    <div><label for="pName">プレイヤー名</label><input type="text" id="pName" maxlength="12"></div>
+    <div><label for="pCourse">コース</label><select id="pCourse"></select></div>
+   </div>
+   <p id="pBest" class="note"></p>
+   <div class="row" style="margin-top:14px;align-items:center">
+    <div style="flex:0 0 auto"><button class="big" id="btnVR" disabled>VRで遊ぶ</button></div>
+    <div style="flex:0 0 auto"><button class="big alt" id="btnDesk">ブラウザで試す（マウス）</button></div>
+   </div>
+   <p id="vrStatus" class="note"></p>
+  </section>
+
+  <section class="tab" id="tab-course">
+   <h2>缶の配置エディター</h2>
+   <div class="row">
+    <div><label for="eCourse">編集するコース</label><select id="eCourse"><option value="normal">ノーマル（銀・赤のみ）</option><option value="special">スペシャル（青・金も使える）</option></select></div>
+    <div><label>置く缶を選んでマスをタップ</label><div id="palette" class="row" style="gap:6px"></div></div>
+   </div>
+   <p class="note">各ターゲットは縦5段×横5列。下から積み上がり、最下段の缶の下と、段と段の間には缶をつなぐ板が自動で入ります（空の段は詰められます）。</p>
+   <div class="row" style="gap:8px;margin:8px 0">
+    <button class="btn" id="eReset">プリセットに戻す</button>
+    <button class="btn" id="eRandom">全ターゲットをランダム生成</button>
+    <button class="btn" id="eClear">全部空にする</button>
+   </div>
+   <div id="editor" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px"></div>
+  </section>
+
+  <section class="tab" id="tab-points">
+   <h2>ポイント設定</h2>
+   <div class="row">
+    <div><label for="ptS">銀缶</label><input type="number" id="ptS" min="0" max="999"></div>
+    <div><label for="ptR">赤缶</label><input type="number" id="ptR" min="0" max="999"></div>
+    <div><label for="ptB">青缶（スペシャル）</label><input type="number" id="ptB" min="0" max="999"></div>
+    <div><label for="ptG">金缶（スペシャル）</label><input type="number" id="ptG" min="0" max="999"></div>
+    <div><label for="ptP">パーフェクトボーナス</label><input type="number" id="ptP" min="0" max="999"></div>
+   </div>
+   <h3>時間・会場・重さ</h3>
+   <div class="row">
+    <div><label for="tTravel">1ターゲットが流れる時間（秒）</label><input type="number" id="tTravel" min="6" max="40" step="0.5"></div>
+    <div><label for="tGap">次のターゲットまでの間隔（秒）</label><input type="number" id="tGap" min="0" max="10" step="0.5"></div>
+    <div><label for="tDist">台からベルトコンベアまでの距離（m）</label><input type="number" id="tDist" min="1.5" max="12" step="0.1"></div>
+    <div><label for="tSpacing">台どうしの間隔（m）</label><input type="number" id="tSpacing" min="2.4" max="5" step="0.2"></div>
+    <div><label for="tMass">缶の重さ（kg）：重いほど弱いキックでは倒れません</label><input type="number" id="tMass" min="2" max="25" step="1"></div>
+   </div>
+   <p class="note">缶に書かれる数字は、ここで決めたポイントになります。</p>
+   <button class="btn" id="ptReset">初期値に戻す</button>
+  </section>
+
+  <section class="tab" id="tab-controls">
+   <h2>操作設定（VR）</h2>
+   <div class="row">
+    <div><label for="cMode">キック方法</label>
+     <select id="cMode"><option value="foot">足に装着：コントローラーを足に巻いて本当に蹴る</option><option value="swing">スイング：腕を振り子のように振って蹴る</option><option value="aim">エイム：コントローラーで狙ってトリガー長押し→離して蹴る</option></select></div>
+    <div><label for="cHand">蹴る足のコントローラー（足装着・スイング時）</label>
+     <select id="cHand"><option value="right">右手コントローラー</option><option value="left">左手コントローラー</option><option value="both">どちらでも</option></select></div>
+   </div>
+   <div class="row">
+    <div><label for="cFootPower">キック力の倍率（足装着）：<b id="cFootPowerV"></b></label><input type="range" id="cFootPower" min="0.8" max="3.5" step="0.1"></div>
+    <div><label for="cPower">キック力の倍率（スイング）：<b id="cPowerV"></b></label><input type="range" id="cPower" min="1.5" max="5" step="0.1"></div>
+    <div><label for="cLoft">打ち上げ補正（度）：<b id="cLoftV"></b></label><input type="range" id="cLoft" min="0" max="35" step="1"></div>
+    <div><label for="cLift">足装着：コントローラーから靴の中心までの高さ（m）：<b id="cLiftV"></b></label><input type="range" id="cLift" min="-0.1" max="0.4" step="0.01"></div>
+    <div><label for="cFoot">スイング：手から足までの長さ（m）：<b id="cFootV"></b></label><input type="range" id="cFoot" min="0.3" max="1.2" step="0.01"></div>
+   </div>
+   <div class="row">
+    <div><label for="cGuide">軌道ガイド（エイム時）</label><select id="cGuide"><option value="short">短い</option><option value="long">長い</option><option value="none">なし</option></select></div>
+    <div><label><input type="checkbox" id="cAssist"> スイングの左右エイムアシスト</label><label><input type="checkbox" id="cSound"> 効果音</label></div>
+   </div>
+   <p class="note">足装着：コントローラーを足の甲（またはすね）にベルトで固定し、もう片方は手に持ちます。VR内でまっすぐ立って、手に持ったコントローラーの A / X を押すと高さを自動で合わせます。周りに物や人がいない広い場所で、ボールを見下ろしながら蹴ってください（コントローラーはヘッドセットのカメラに見えている間が一番正確です）。</p>
+  </section>
+
+  <section class="tab" id="tab-scores">
+   <h2>ハイスコア</h2>
+   <div class="row"><div><label for="sCourse">コース</label><select id="sCourse"></select></div></div>
+   <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>順位</th><th>名前</th><th style="text-align:right">スコア</th><th style="text-align:right">PERFECT</th><th>日付</th></tr></thead><tbody id="sBody"></tbody></table></div>
+   <p><button class="btn" id="sReset">このコースの記録を消す</button></p>
+  </section>
+
+  <section class="tab" id="tab-help">
+   <h2>遊び方</h2>
+   <p>左の壁から缶タワーが乗ったベルトコンベアーが流れてきます。正面左・中央・右の3つの台から1回ずつ、合計3回ボールを蹴れます。1回蹴ると自動で次の台へ移動します。</p>
+   <p>赤缶を倒すと <b>20 PTS</b>。銀缶はポイントなし。そのターゲットの缶をすべて倒すと <b>PERFECT +50 PTS</b>。全部倒すか、右の壁に流れきるとそのターゲットは終了。全6ターゲットの合計点を競います。</p>
+   <h3>VRの操作</h3>
+   <p><b>足に装着</b>：コントローラーを足にベルトで固定し、実際にボールを蹴ります。<br><b>スイング</b>：足もとに表示される靴が手のコントローラーに連動します。腕を下ろして前へ振り抜き、ボールに当てて蹴ります。速く振るほど強く、振り上げるほど高く飛びます。<br>
+   <b>エイム</b>：コントローラーで狙い、トリガーを押している間パワーゲージが上下します。離した瞬間のパワーで蹴ります。<br>
+   グリップ：ボールを足もとに置き直す ／ A・X：足の位置合わせ ／ B・Y 長押し：VRを終了</p>
+   <h3>ブラウザ（マウス）</h3>
+   <p>マウスで狙い、ボタンを押している間パワーが上下し、離すとキック。Esc でメニューに戻ります。</p>
+   <h3>VRで起動するには</h3>
+   <p class="note">Meta Quest のブラウザでこのページを開き「VRで遊ぶ」を押します。ボタンが押せない場合は、ページを埋め込み表示ではなく単独で開くか、HTMLファイルをHTTPSのサーバー（GitHub Pages など）に置いて開いてください。</p>
+  </section>
+ </div>
+</div>
+
+<style>
+#gauge{position:fixed;left:22px;top:50%;width:84px;height:min(300px,55vh);transform:translateY(-50%);display:none;z-index:3;pointer-events:none}
+#gauge text{font:900 16px "Arial Black",sans-serif;fill:#fff}
+#hint{position:fixed;left:0;right:0;bottom:48px;text-align:center;font-size:14px;color:#dfe6ff;display:none;z-index:3;text-shadow:0 1px 3px #000;pointer-events:none}
+</style>
+<svg id="gauge" viewBox="0 0 84 300" preserveAspectRatio="none" aria-label="キックの強さ">
+ <defs><clipPath id="gclip"><polygon points="30,272 54,272 82,10 2,10"/></clipPath>
+  <linearGradient id="gg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#4ade80"/><stop offset=".55" stop-color="#facc15"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs>
+ <polygon points="30,272 54,272 82,10 2,10" fill="rgba(0,0,0,.45)"/>
+ <rect id="gfill" x="0" y="272" width="84" height="0" fill="url(#gg)" clip-path="url(#gclip)"/>
+ <polygon points="30,272 54,272 82,10 2,10" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+ <text x="42" y="294" text-anchor="middle">POWER</text>
+</svg>
+<canvas id="hudL" style="position:fixed;left:12px;top:12px;display:none;z-index:3;pointer-events:none"></canvas>
+<canvas id="hudR" style="position:fixed;right:-28px;top:-28px;display:none;z-index:3;pointer-events:none"></canvas>
+<canvas id="hudI" style="position:fixed;right:12px;top:138px;display:none;z-index:3;pointer-events:none"></canvas>
+<div id="hint">マウスで狙う ・ 長押しでパワー ・ 離してキック ・ Escでメニュー</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+
+/* ================= 定数 ================= */
+const DEG = Math.PI / 180;
+const SIZE = 1.5; // 缶とボールの大きさの倍率
+const SLOT = 0.36 * SIZE, CAN_R = 0.15 * SIZE, CAN_H = 0.75 * SIZE, BOARD_T = 0.05, BOARD_D = 0.45 * SIZE, BOARD_EXTRA = 0.39 * SIZE, GAP = 0.002;
+const BELT_TOP = 0.4, BELT_Z = -4, BELT_W = 1.2, START_X = -9.6, END_X = 9.6, WALL_X = 7.7;
+const BALL_R = 0.225 * SIZE, BALL_M = 1.2, CAN_M = 4, BOARD_M = 3.0;
+const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+const FLIGHT_T = 1.6, PASS_MARGIN = 2.5, TARGETS = 6;
+const TYPES = {
+  S: { label: '銀', css: '#c3c9d1' }, R: { label: '赤', css: '#e0262f' },
+  B: { label: '青', css: '#2563eb' }, G: { label: '金', css: '#e2ad1c' }
+};
+const BOARD_COLORS = ['#ff4fa3', '#2fc6f6', '#7ddc4c', '#ffb020', '#a66bff', '#ff6b3d', '#22d3b6'];
+const PRESETS = {
+  normal: [
+    ['.....', '.....', '..R..', '.S.S.', 'S.S.S'],
+    ['.....', '.....', '..S..', 'R.S.R', '..S..'],
+    ['..R..', '..S..', '..R..', '..S..', '..R..'],
+    ['.....', '.....', 'R.S.R', '.SRS.', '..S..'],
+    ['.....', 'R...R', 'S...S', 'SRSRS', '.S.S.'],
+    ['.....', '..R..', '.R.R.', 'R.R.R', '.R.R.']
+  ],
+  special: [
+    ['.....', '.....', '..G..', '.S.S.', 'S.S.S'],
+    ['.....', '.....', '..S..', 'B.S.R', '..S..'],
+    ['..G..', '..S..', '..B..', '..S..', '..R..'],
+    ['.....', '.....', 'R.G.B', '.SRS.', '..S..'],
+    ['.....', 'G...B', 'S...S', 'SRSRS', '.S.S.'],
+    ['.....', '..G..', '.B.B.', 'R.R.R', '.R.R.']
+  ]
+};
+const COURSES = { normal: 'ノーマル', special: 'スペシャル', rnd: 'ランダム（ノーマル缶）', rndsp: 'ランダム（スペシャル缶）' };
+
+/* ================= 保存 ================= */
+const KEY = 'cck1_';
+const lsGet = (k, d) => { try { const v = localStorage.getItem(KEY + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} };
+const DEFAULTS = { v: 4, name: 'PLAYER', course: 'normal', pts: { S: 0, R: 20, B: 50, G: 100 }, perfect: 50, travel: 14, gap: 0, spacing: 3, beltDist: 6.5, canMass: 3,
+  mode: 'foot', hand: 'right', power: 3.0, footPower: 1.6, loft: 15, footOffset: 0.68, footLift: 0.06, assist: false, guide: 'short', sound: true };
+const OLD = lsGet('settings', {});
+const MIGRATE = (OLD.v | 0) < 2;
+const settings = (() => {
+  const s = { ...DEFAULTS, ...OLD, pts: { ...DEFAULTS.pts, ...(OLD.pts || {}) } };
+  if (MIGRATE) { s.v = 3; s.gap = 0; s.mode = 'foot'; s.canMass = 3; s.spacing = Math.max(2.4, s.spacing); }
+  else if ((OLD.v | 0) < 3) { s.v = 3; if (+s.canMass === 4) s.canMass = 3; }
+  if ((OLD.v | 0) < 4) { s.v = 4; if (OLD.beltDist == null || +OLD.beltDist === 3.5) s.beltDist = 6.5; }
+  return s;
+})();
+const saveSettings = () => lsSet('settings', settings);
+const cloneGrids = g => g.map(t => t.slice());
+const validGrid = t => Array.isArray(t) && t.length === 5 && t.every(r => typeof r === 'string' && /^[.SRBG]{5}$/.test(r));
+const layouts = (() => {
+  const l = MIGRATE ? null : lsGet('layouts', null), out = { normal: cloneGrids(PRESETS.normal), special: cloneGrids(PRESETS.special) };
+  if (l) for (const k of ['normal', 'special']) if (Array.isArray(l[k]) && l[k].length === 6 && l[k].every(validGrid)) out[k] = cloneGrids(l[k]);
+  out.normal = out.normal.map(t => t.map(r => r.replace(/[BG]/g, 'R')));
+  return out;
+})();
+const saveLayouts = () => lsSet('layouts', layouts);
+if (MIGRATE) { saveLayouts(); lsSet('settings', settings); } else if ((OLD.v | 0) < 4) lsSet('settings', settings);
+const getScores = c => lsGet('hs_' + c, []);
+function addScore(c, entry) {
+  const list = getScores(c); list.push(entry); list.sort((a, b) => b.score - a.score);
+  const top = list.slice(0, 10); lsSet('hs_' + c, top); return top.indexOf(entry) + 1;
+}
+
+/* ================= レイアウト計算 ================= */
+function gridToLevels(grid) {
+  const levels = [];
+  for (let r = grid.length - 1; r >= 0; r--) {
+    const cans = [];
+    for (let c = 0; c < 5; c++) { const ch = grid[r][c]; if (ch && ch !== '.') cans.push({ col: c, type: ch }); }
+    if (cans.length) levels.push(cans);
+  }
+  return levels;
+}
+function computeLayout(levels) {
+  const items = []; let y = GAP;
+  if (levels.length) {
+    // 最下段の缶の下に敷く板
+    const cols = levels[0].map(c => c.col), mn = Math.min(...cols), mx = Math.max(...cols);
+    items.push({ kind: 'board', lx: ((mn + mx) / 2 - 2) * SLOT, ly: y + BOARD_T / 2, w: (mx - mn) * SLOT + BOARD_EXTRA, k: 0 });
+    y += BOARD_T + GAP;
+  }
+  levels.forEach((lv, k) => {
+    lv.forEach(c => items.push({ kind: 'can', type: c.type, lx: (c.col - 2) * SLOT, ly: y + CAN_H / 2 }));
+    y += CAN_H + GAP;
+    if (k < levels.length - 1) {
+      const cols = lv.concat(levels[k + 1]).map(c => c.col), mn = Math.min(...cols), mx = Math.max(...cols);
+      items.push({ kind: 'board', lx: ((mn + mx) / 2 - 2) * SLOT, ly: y + BOARD_T / 2, w: (mx - mn) * SLOT + BOARD_EXTRA, k: k + 1 });
+      y += BOARD_T + GAP;
+    }
+  });
+  return { items, height: y };
+}
+function stabilityWarnings(levels) {
+  const out = [];
+  for (let k = 0; k < levels.length - 1; k++) {
+    const sup = levels[k].map(c => c.col), smin = Math.min(...sup), smax = Math.max(...sup);
+    let m = 0, mx = 0;
+    for (let j = k; j < levels.length - 1; j++) {
+      const cols = levels[j].concat(levels[j + 1]).map(c => c.col);
+      m += BOARD_M; mx += BOARD_M * (Math.min(...cols) + Math.max(...cols)) / 2;
+    }
+    for (let j = k + 1; j < levels.length; j++) levels[j].forEach(c => { m += CAN_M; mx += CAN_M * c.col; });
+    const com = mx / m;
+    if (com < smin - 0.4 || com > smax + 0.4) out.push(`${k + 1}段目の上の板が傾いて、自然に崩れるかもしれません`);
+    else if (sup.length === 1) { let above = 0; for (let j = k + 1; j < levels.length; j++) above += levels[j].length; if (above >= 6) out.push(`${k + 1}段目は缶1本で${above}本を支えていて、ぐらつきやすいです`); }
+  }
+  return out;
+}
+const MASKS = ['..x..', '.x.x.', 'x.x.x', '.xxx.', 'xx.xx', 'x...x', 'xxxxx'];
+function randomGrid(special, idx = 2) {
+  let h = 2 + Math.floor(Math.random() * 4);
+  const score = [0.2, 0.3, 0.38, 0.45, 0.55, 1][Math.max(0, Math.min(5, idx))];
+  const pick = () => {
+    if (Math.random() >= score) return 'S';
+    if (!special) return 'R';
+    const r = Math.random(); return r < 0.15 ? 'G' : r < 0.4 ? 'B' : 'R';
+  };
+  const NARROW = ['..x..', '.x.x.', '.xxx.', 'x.x.x'];
+  let rows = [], masks = [];
+  for (let i = 0; i < h; i++) {
+    const prev = masks[i - 1];
+    const set = prev === '..x..' ? NARROW : MASKS;
+    const m = set[Math.floor(Math.random() * set.length)];
+    masks.push(m);
+    if (prev === '..x..' && m !== '..x..') { h = i + 1; }
+    if (h === i + 1) break;
+  }
+  rows = masks.map(m => [...m].map(ch => ch === 'x' ? pick() : '.').join(''));
+  if (!rows.join('').match(/[RBG]/)) rows[0] = rows[0].replace('S', 'R');
+  const grid = []; for (let i = 0; i < 5 - h; i++) grid.push('.....');
+  for (let i = h - 1; i >= 0; i--) grid.push(rows[i]);
+  return grid;
+}
+function courseGrids(course) {
+  if (course === 'special') return cloneGrids(layouts.special);
+  if (course === 'rnd') return Array.from({ length: 6 }, (_, i) => randomGrid(false, i));
+  if (course === 'rndsp') return Array.from({ length: 6 }, (_, i) => randomGrid(true, i));
+  return cloneGrids(layouts.normal);
+}
+
+/* ================= サウンド ================= */
+let actx = null, master = null, noiseBuf = null;
+function initAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain(); master.gain.value = 0.55; master.connect(actx.destination);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.5, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  } catch (e) { actx = null; }
+}
+function tone(f, dur, type = 'sine', vol = 0.2, when = 0, slide = null) {
+  if (!actx || !settings.sound) return;
+  const t = actx.currentTime + when, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, freq) {
+  if (!actx || !settings.sound) return;
+  const t = actx.currentTime, s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur);
+}
+let lastClank = 0;
+const SFX = {
+  kick() { tone(140, 0.2, 'sine', 0.9, 0, 45); noise(0.09, 0.5, 1500); },
+  clank(v) { const n = performance.now(); if (n - lastClank < 45) return; lastClank = n; const b = 500 + Math.random() * 600; [1, 2.76, 5.4].forEach((m, i) => tone(b * m, 0.28 - i * 0.06, 'triangle', 0.14 * v / (i + 1))); noise(0.05, 0.18 * v, 4200); },
+  point() { tone(988, 0.1, 'square', 0.1); tone(1480, 0.16, 'square', 0.1, 0.07); },
+  perfect() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.3, 'square', 0.11, i * 0.08)); },
+  beep(hi) { tone(hi ? 1320 : 760, hi ? 0.35 : 0.14, 'square', 0.14); },
+  end() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.4, 'triangle', 0.2, i * 0.14)); },
+  whoosh() { noise(0.25, 0.12, 600); },
+  thud(v) { tone(68 + Math.random() * 10, 0.22, 'sine', 0.5 * v, 0, 38); noise(0.08, 0.25 * v, 180); }
+};
+function pulse(src, a, ms) { try { const h = src && src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0]; if (h && h.pulse) h.pulse(a, ms); } catch (e) {} }
+
+/* ================= three.js ================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.domElement.id = 'gl';
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#8fd8f7');
+scene.fog = new THREE.Fog('#8fd8f7', 20, 45);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 100);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+camera.position.set(0, 1.55, 0.35);
+
+// 反射用の簡易環境マップ
+(function () {
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = new THREE.Scene();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 20), new THREE.MeshBasicMaterial({ color: '#8fd8f7', side: THREE.BackSide }));
+  env.add(box);
+  const add = (c, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); env.add(m); };
+  add('#ffffff', 0, 4.8, 0, 12, 0.2, 3); add('#ff7ab8', -9.5, 2, 0, 0.2, 2, 12); add('#7fdcff', 9.5, 2, 0, 0.2, 2, 12); add('#fff3c4', 0, 2, -9.5, 10, 3, 0.2);
+  scene.environment = pm.fromScene(env, 0.02).texture;
+})();
+
+scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a1a30, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(3, 9, 3); sun.target.position.set(0, 0, -4);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 8, bottom: -14, near: 1, far: 25 });
+sun.shadow.bias = -0.0008;
+scene.add(sun, sun.target);
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const FONT = (s, w = 800) => `${w} ${s}px "Noto Sans JP","Hiragino Kaku Gothic ProN",system-ui,sans-serif`;
+const NUMFONT = s => `900 ${s}px "Arial Black",Impact,system-ui,sans-serif`;
+// 1st〜6th の得点：Anton SC（1種類の太さのみ）／合計：Krungthep（Mac）、無い環境では近い Archivo Black
+const ORDFONT = s => `400 ${s}px "Anton SC","Anton",Impact,sans-serif`;
+const TOTALFONT = s => `${s}px "Krungthep","Archivo Black","Arial Black",sans-serif`;
+const LABELFONT = s => `900 ${s}px "Arial Black",Impact,sans-serif`;
+const ROUNDFONT = s => `800 ${s}px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Arial Rounded MT Bold",sans-serif`;
+
+/* --- 会場 --- */
+const floorTex = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#10b981'; g.fillRect(0, 0, w, h); g.strokeStyle = '#0a9468'; g.lineWidth = 4; g.strokeRect(0, 0, w, h); });
+floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(30, 30);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.3; floor.receiveShadow = true; scene.add(floor);
+
+// 奥の壁
+const backTex = canvasTex(512, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#6cc6f0'); gr.addColorStop(1, '#bfeaff'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.3})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h * 0.6, 14 + Math.random() * 26, 5 + Math.random() * 7, 0, 0, 7); g.fill(); }
+});
+const back = new THREE.Mesh(new THREE.PlaneGeometry(44, 12), new THREE.MeshBasicMaterial({ map: backTex }));
+back.position.set(0, 5.7, -9.6); scene.add(back);
+const neon = (c, x, y, z, w) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); scene.add(m); };
+neon('#ff4fa3', 0, 0.9, -9.4, 30); neon('#2fc6f6', 0, 1.2, -9.4, 30); neon('#ffd21f', 0, 7.4, -9.4, 30);
+
+// ベルトコンベアー
+const BELT_LEN = 20;
+const beltBase = new THREE.Mesh(new THREE.BoxGeometry(BELT_LEN, 0.7, BELT_W), new THREE.MeshStandardMaterial({ color: '#1f5fd6', metalness: 0.3, roughness: 0.45 }));
+beltBase.position.set(0, 0.05, BELT_Z); beltBase.receiveShadow = true; scene.add(beltBase);
+// 右向き矢印のベルト（1枚 = 1.6m 分）
+const ARROW_P = 1.6;
+const beltTex = canvasTex(512, 384, (g, w, h) => {
+  g.fillStyle = '#ffd21f'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f0c210'; for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 6, h);
+  const arrow = (cx, cy, sz, col) => {
+    g.fillStyle = col; g.beginPath();
+    g.moveTo(cx - sz * 0.9, cy - sz * 0.32); g.lineTo(cx + sz * 0.05, cy - sz * 0.32); g.lineTo(cx + sz * 0.05, cy - sz * 0.7);
+    g.lineTo(cx + sz, cy); g.lineTo(cx + sz * 0.05, cy + sz * 0.7); g.lineTo(cx + sz * 0.05, cy + sz * 0.32); g.lineTo(cx - sz * 0.9, cy + sz * 0.32);
+    g.closePath(); g.fill();
+  };
+  arrow(w * 0.25, h / 2, 92, '#0d5e2b'); arrow(w * 0.75, h / 2, 92, '#7cc83a');
+  for (const y of [h * 0.13, h * 0.87]) { arrow(w * 0.5, y, 32, '#10358f'); arrow(w * 1.0, y, 32, '#0d5e2b'); arrow(0, y, 32, '#0d5e2b'); }
+});
+beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping; beltTex.repeat.set(BELT_LEN / ARROW_P, 1);
+const beltTop = new THREE.Mesh(new THREE.PlaneGeometry(BELT_LEN, BELT_W - 0.04), new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.9 }));
+beltTop.rotation.x = -Math.PI / 2; beltTop.position.set(0, BELT_TOP + 0.002, BELT_Z); beltTop.receiveShadow = true; scene.add(beltTop);
+const hazTex = canvasTex(64, 16, (g, w, h) => { g.fillStyle = '#ffd21f'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; for (let x = -16; x < w; x += 16) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 8, 0); g.lineTo(x + 16, 0); g.lineTo(x + 8, h); g.fill(); } });
+hazTex.wrapS = THREE.RepeatWrapping; hazTex.repeat.set(BELT_LEN * 3, 1);
+for (const z of [BELT_Z + BELT_W / 2, BELT_Z - BELT_W / 2]) {
+  const r = new THREE.Mesh(new THREE.BoxGeometry(BELT_LEN, 0.05, 0.04), new THREE.MeshStandardMaterial({ color: '#9acd32', roughness: 0.5 }));
+  r.position.set(0, BELT_TOP + 0.02, z); scene.add(r);
+}
+// 左右の壁（缶の出入口）
+function makeWall(s) {
+  const mat = new THREE.MeshStandardMaterial({ color: '#1f5fd6', roughness: 0.6 });
+  const x = s * (WALL_X + 0.1);
+  const part = (w, h, d, px, py, pz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(px, py, pz); m.castShadow = true; scene.add(m); };
+  part(0.2, 8.4, 2.4, x, 3.9, BELT_Z - 1.95);
+  part(0.2, 8.4, 0.8, x, 3.9, BELT_Z + 1.15);
+  part(0.2, 1.1, 1.5, x, 7.55, BELT_Z);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 4.7), new THREE.MeshBasicMaterial({ color: s < 0 ? '#2fc6f6' : '#ff4fa3' }));
+  trim.position.set(x, 8.15, BELT_Z - 0.8); scene.add(trim);
+  const cm = new THREE.MeshStandardMaterial({ color: '#9acd32', roughness: 0.9 });
+  for (let i = 0; i < 12; i++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.02, 7.2, 0.118), cm); st.position.set(x, 3.35, BELT_Z - 0.66 + i * 0.12); scene.add(st); }
+  const hide = new THREE.Mesh(new THREE.BoxGeometry(3, 8.4, 4.7), new THREE.MeshStandardMaterial({ color: '#17479f' }));
+  hide.position.set(s * (WALL_X + 1.7), 3.9, BELT_Z - 0.8); scene.add(hide);
+}
+makeWall(-1); makeWall(1);
+
+// 台（左・中央・右）
+const platforms = [];
+const platLabels = ['左', '中央', '右'];
+const PLAT_W = 2.0, PLAT_D = 1.3, PLAT_Z = -0.15;
+const platSide = new THREE.MeshStandardMaterial({ color: '#1f5fd6', roughness: 0.5 });
+// 3つの台を横に隙間なく並べ、1枚につながった台にする（幅は「台どうしの間隔」と同じ）
+function buildPlatform(i, w) {
+  const top = canvasTex(Math.min(1280, Math.round(256 * w)), 333, (g, W, H) => {
+    g.fillStyle = '#2f6fe0'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#17479f'; g.fillRect(0, 0, W, 16); g.fillRect(0, H - 16, W, 16);
+    if (i === 0) g.fillRect(0, 0, 16, H);
+    if (i === 2) g.fillRect(W - 16, 0, 16, H);
+    g.strokeStyle = 'rgba(160,195,255,.7)'; g.lineWidth = 5; g.setLineDash([18, 14]);
+    g.beginPath(); if (i > 0) { g.moveTo(2, 24); g.lineTo(2, H - 24); } if (i < 2) { g.moveTo(W - 2, 24); g.lineTo(W - 2, H - 24); } g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#8fb4ff'; g.font = FONT(80, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(platLabels[i], W / 2, H * 0.78);
+  });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, PLAT_D), [platSide, platSide, new THREE.MeshStandardMaterial({ map: top, roughness: 0.7 }), platSide, platSide, platSide]);
+  m.receiveShadow = true; scene.add(m);
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.15 });
+  const ring = new THREE.Group(), rw = w - 0.12, rd = PLAT_D - 0.12;
+  for (const [bw, bd, x, z] of [[rw, 0.05, 0, rd / 2], [rw, 0.05, 0, -rd / 2], [0.05, rd, rw / 2, 0], [0.05, rd, -rw / 2, 0]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.02, bd), ringMat); b.position.set(x, 0.16, z); ring.add(b);
+  }
+  ring.material = ringMat; m.add(ring);
+  return { mesh: m, ring, w };
+}
+for (let i = 0; i < 3; i++) platforms.push(buildPlatform(i, settings.spacing));
+const platX = i => (i - 1) * settings.spacing;
+// 台の前端からベルトコンベアの手前の端までの距離（m）。元の配置は 2.6m
+const BASE_DIST = (PLAT_Z - PLAT_D / 2) - (BELT_Z + BELT_W / 2);
+const platZ = () => PLAT_Z + (Math.max(1.5, Math.min(12, +settings.beltDist || 6.5)) - BASE_DIST);
+function layoutPlatforms() {
+  const z = platZ(), w = settings.spacing;
+  platforms.forEach((p, i) => {
+    if (Math.abs(p.w - w) < 1e-6) return;
+    scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material[2].map.dispose(); p.mesh.material[2].dispose();
+    platforms[i] = buildPlatform(i, w);
+  });
+  platformBodies.forEach(b => { const sh = b.shapes[0]; sh.halfExtents.x = w / 2; sh.updateConvexPolyhedronRepresentation(); sh.updateBoundingSphereRadius(); b.updateBoundingRadius(); b.aabbNeedsUpdate = true; });
+  platforms.forEach((p, i) => p.mesh.position.set(platX(i), -0.15, z));
+  platformBodies.forEach((b, i) => b.position.set(platX(i), -0.15, z));
+  rig.position.z = z - PLAT_Z;
+}
+
+// ボール台
+const tee = new THREE.Mesh(new THREE.TorusGeometry(0.16 * SIZE, 0.03, 8, 28), new THREE.MeshStandardMaterial({ color: '#1f5fd6', emissive: '#0b2a6e' }));
+tee.rotation.x = Math.PI / 2; scene.add(tee);
+
+/* --- 缶・板・ボールの見た目 --- */
+const canGeo = new THREE.CylinderGeometry(CAN_R, CAN_R, CAN_H, 28); canGeo.rotateY(-Math.PI / 2);
+const capMat = new THREE.MeshStandardMaterial({ color: '#d9dde2', metalness: 0.9, roughness: 0.3 });
+let canMats = {};
+// ホログラムシートのような質感：虹色の反射＋細かい三角のファセット＋ラメ
+function drawHolo(g, x, y, w, h, stops, seed, rainbow = 0.6) {
+  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  const gr = g.createLinearGradient(x, 0, x + w, 0);
+  for (let i = 0; i <= 8; i++) gr.addColorStop(i / 8, i % 2 ? stops[1] : stops[0]);
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  // 虹色の帯（斜め）
+  g.globalCompositeOperation = 'soft-light'; g.globalAlpha = rainbow;
+  const rb = g.createLinearGradient(x, y, x + w * 0.6, y + w * 0.6);
+  const hues = [0, 50, 110, 180, 230, 290, 360];
+  for (let k = 0; k < 4; k++) hues.forEach((hh, i) => rb.addColorStop(Math.min(1, (k + i / (hues.length - 1)) / 4), `hsl(${hh},100%,62%)`));
+  g.fillStyle = rb; g.fillRect(x, y, w, h);
+  // 三角のファセット（角度で明るさが変わるプリズム感）
+  g.globalCompositeOperation = 'overlay'; const cs = 22;
+  for (let yy = y; yy < y + h; yy += cs) for (let xx = x; xx < x + w; xx += cs) {
+    for (const tri of [[[xx, yy], [xx + cs, yy], [xx, yy + cs]], [[xx + cs, yy], [xx + cs, yy + cs], [xx, yy + cs]]]) {
+      g.globalAlpha = 0.10 + rnd() * 0.25; g.fillStyle = rnd() < 0.5 ? '#ffffff' : `hsl(${Math.floor(rnd() * 360)},90%,60%)`;
+      g.beginPath(); g.moveTo(...tri[0]); g.lineTo(...tri[1]); g.lineTo(...tri[2]); g.closePath(); g.fill();
+    }
+  }
+  // ラメ
+  g.globalCompositeOperation = 'source-over';
+  const n = Math.floor(w * h / 260);
+  for (let i = 0; i < n; i++) {
+    const px = x + rnd() * w, py = y + rnd() * h, s2 = 0.6 + rnd() * 1.8;
+    g.globalAlpha = 0.35 + rnd() * 0.65; g.fillStyle = rnd() < 0.7 ? '#ffffff' : `hsl(${Math.floor(rnd() * 360)},100%,80%)`;
+    g.fillRect(px - s2 / 2, py - s2 / 2, s2, s2);
+    if (rnd() < 0.06) { g.fillRect(px - s2 * 2.5, py - 0.5, s2 * 5, 1); g.fillRect(px - 0.5, py - s2 * 2.5, 1, s2 * 5); }
+  }
+  g.restore();
+}
+function buildCanMats() {
+  for (const k in canMats) { canMats[k].map && canMats[k].map.dispose(); canMats[k].dispose(); }
+  canMats = {};
+  const base = { S: ['#9aa2ab', '#f4f6f9'], R: ['#a50f18', '#ff3a44'], B: ['#103a9a', '#4a86ff'], G: ['#8a6200', '#ffd968'] };
+  for (const type of 'SRBG') {
+    const tex = canvasTex(1024, 800, (g, w, h) => {
+      drawHolo(g, 0, 0, w, h, base[type], 7 + 'SRBG'.indexOf(type) * 101, type === 'S' ? 0.5 : 0.6);
+      if (type !== 'S') {
+        // 上下に銀色のライン（約1.5cm）
+        const band = Math.max(4, Math.round(h * 0.015 / CAN_H));
+        drawHolo(g, 0, 0, w, band, base.S, 33, 0.5); drawHolo(g, 0, h - band, w, band, base.S, 77, 0.5);
+        const txt = String(settings.pts[type]);
+        let fs = 440; g.font = ROUNDFONT(fs);
+        const tw = g.measureText(txt).width; if (tw > 440) { fs = Math.floor(fs * 440 / tw); g.font = ROUNDFONT(fs); }
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+        for (const cx of [w * 0.25, w * 0.75]) {
+          g.lineWidth = 24; g.strokeStyle = 'rgba(0,0,0,.35)'; g.strokeText(txt, cx, h / 2 + fs * 0.04); g.fillStyle = '#fff'; g.fillText(txt, cx, h / 2 + fs * 0.04);
+        }
+      }
+    });
+    canMats[type] = new THREE.MeshPhysicalMaterial({ map: tex, metalness: type === 'S' ? 0.85 : 0.6, roughness: 0.16, iridescence: 1, iridescenceIOR: 1.5, iridescenceThicknessRange: [180, 820], clearcoat: 0.6, clearcoatRoughness: 0.1 });
+  }
+}
+buildCanMats();
+// 丸文字フォントの読み込みが終わったら缶の数字を描き直す
+if (document.fonts && document.fonts.load) { document.fonts.load(ORDFONT(40), '0123456789-').catch(() => {}); document.fonts.load(TOTALFONT(40), '0123456789').catch(() => {}); }
+if (document.fonts && document.fonts.load) document.fonts.load(ROUNDFONT(100), '0123456789').then(() => { if (!G.target) buildCanMats(); if (typeof renderEditor === 'function') renderEditor(); }).catch(() => {});
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const boardMats = BOARD_COLORS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, emissive: c, emissiveIntensity: 0.12 }));
+// バランスボール風：平行な細い線が4本
+const ballTex = canvasTex(512, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffe04d'); gr.addColorStop(0.5, '#ffd31a'); gr.addColorStop(1, '#f2c200');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(150,100,0,.45)';
+  for (const v of [0.26, 0.42, 0.58, 0.74]) g.fillRect(0, v * h - 1.5, w, 3);
+  g.fillStyle = '#e6b400'; g.beginPath(); g.ellipse(w * 0.5, 0, w, 10, 0, 0, 7); g.fill();
+});
+const ballGroup = new THREE.Group(); scene.add(ballGroup);
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 36, 20), new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35 }));
+ballMesh.castShadow = true; ballGroup.add(ballMesh);
+const squash = { amt: 0, t: 1, n: new THREE.Vector3(0, 1, 0) };
+
+/* --- 物理 --- */
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+world.broadphase = new CANNON.NaiveBroadphase(); // 物体数が少ないので全ペア判定（SAPは接触の取りこぼしがあった）
+world.solver.iterations = 20;
+world.defaultContactMaterial.friction = 0.4;
+world.defaultContactMaterial.restitution = 0.1;
+const MAT = { ball: new CANNON.Material('ball'), can: new CANNON.Material('can'), board: new CANNON.Material('board'), stat: new CANNON.Material('stat'), belt: new CANNON.Material('belt'), net: new CANNON.Material('net'), pit: new CANNON.Material('pit') };
+// 網に当たったら前後・左右の勢いを失い、そのまま下へ落ちる
+const netAbsorb = b => { b.velocity.z = Math.min(0, b.velocity.z) * 0.05; b.velocity.x *= 0.4; b.angularVelocity.scale(0.4, b.angularVelocity); };
+const HEAVY_G = 9.82 * 1.2; // 缶と板にだけ足す重力（合計で約2.2倍）
+const cm = (a, b, f, r) => world.addContactMaterial(new CANNON.ContactMaterial(a, b, { friction: f, restitution: r }));
+cm(MAT.ball, MAT.can, 0.3, 0.45); cm(MAT.ball, MAT.board, 0.3, 0.45); cm(MAT.ball, MAT.stat, 0.5, 0.78);
+cm(MAT.can, MAT.board, 0.7, 0.03); cm(MAT.can, MAT.can, 0.4, 0.15); cm(MAT.can, MAT.stat, 0.8, 0.0);
+cm(MAT.board, MAT.stat, 0.8, 0.0);
+cm(MAT.ball, MAT.net, 0.25, 0.0); cm(MAT.can, MAT.net, 0.25, 0.0); cm(MAT.board, MAT.net, 0.25, 0.0);
+cm(MAT.ball, MAT.pit, 0.9, 0.15); cm(MAT.can, MAT.pit, 0.9, 0.0); cm(MAT.board, MAT.pit, 0.9, 0.0); cm(MAT.board, MAT.board, 0.5, 0.05);
+// ベルト面そのものがベルト速度で動く扱いにし、強い摩擦で缶や板をしっかり運ぶ（滑り・空転を防ぐ）
+cm(MAT.can, MAT.belt, 1.2, 0.02); cm(MAT.board, MAT.belt, 1.2, 0.02); cm(MAT.ball, MAT.belt, 0.0, 0.7);
+
+const floorBody = new CANNON.Body({ mass: 0, material: MAT.stat, shape: new CANNON.Plane() });
+floorBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0); floorBody.position.y = -0.3; world.addBody(floorBody);
+const beltBody = new CANNON.Body({ mass: 0, material: MAT.belt, shape: new CANNON.Box(new CANNON.Vec3(BELT_LEN / 2, 0.35, BELT_W / 2)) });
+beltBody.type = CANNON.Body.KINEMATIC; // 速度を持たせて摩擦で運ぶ。位置は毎ステップ元に戻す
+beltBody.position.set(0, 0.05, BELT_Z); world.addBody(beltBody);
+// ベルトコンベアの裏の白い網：当たったものは勢いを失い、ベルトの後ろへ落ちてたまる
+const NET_Z = BELT_Z - BELT_W / 2 - 2.55, NET_W = WALL_X * 2, NET_H = 7.8;
+const netBody = new CANNON.Body({ mass: 0, material: MAT.net, shape: new CANNON.Box(new CANNON.Vec3(NET_W / 2, NET_H / 2, 0.06)) });
+netBody.position.set(0, NET_H / 2 - 0.3, NET_Z); world.addBody(netBody);
+// ベルトと網の間の床（はね返りの少ないマット）
+const PIT_Z0 = BELT_Z - BELT_W / 2, PIT_Z1 = NET_Z + 0.06;
+const pitBody = new CANNON.Body({ mass: 0, material: MAT.pit, shape: new CANNON.Box(new CANNON.Vec3(NET_W / 2, 0.02, (PIT_Z0 - PIT_Z1) / 2)) });
+pitBody.position.set(0, -0.3, (PIT_Z0 + PIT_Z1) / 2); world.addBody(pitBody);
+{
+  const netTex = canvasTex(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,1)'; g.lineWidth = 14;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke();
+  });
+  netTex.wrapS = netTex.wrapT = THREE.RepeatWrapping; netTex.repeat.set(NET_W / 0.4, NET_H / 0.4);
+  const net = new THREE.Mesh(new THREE.PlaneGeometry(NET_W, NET_H), new THREE.MeshStandardMaterial({ map: netTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, emissive: '#ffffff', emissiveIntensity: 0.25, emissiveMap: netTex }));
+  net.position.set(0, NET_H / 2 - 0.3, NET_Z); scene.add(net);
+  const pm = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+  const bar = (w, h, d, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), pm); m.position.set(x, y, NET_Z); m.castShadow = true; scene.add(m); };
+  bar(NET_W, 0.08, 0.08, 0, NET_H - 0.3); bar(NET_W, 0.06, 0.06, 0, -0.27);
+  for (const x of [-NET_W / 2, -NET_W / 4, 0, NET_W / 4, NET_W / 2]) bar(0.08, NET_H, 0.08, x, NET_H / 2 - 0.3);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(NET_W, 0.04, PIT_Z0 - PIT_Z1), new THREE.MeshStandardMaterial({ color: '#0c9d6e', roughness: 0.95 }));
+  mat.position.set(0, -0.29, (PIT_Z0 + PIT_Z1) / 2); mat.receiveShadow = true; scene.add(mat);
+}
+const platformBodies = [0, 1, 2].map(() => { const b = new CANNON.Body({ mass: 0, material: MAT.stat, shape: new CANNON.Box(new CANNON.Vec3(PLAT_W / 2, 0.15, PLAT_D / 2)) }); b.position.set(0, -0.15, PLAT_Z); world.addBody(b); return b; });
+layoutPlatforms();
+
+const ballBody = new CANNON.Body({ mass: BALL_M, material: MAT.ball, shape: new CANNON.Sphere(BALL_R), linearDamping: 0.08, angularDamping: 0.3 });
+ballBody.addEventListener('collide', e => {
+  const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+  if (v < 0.8) return;
+  const n = e.contact.ni; const sgn = e.contact.bi === ballBody ? 1 : -1;
+  squash.n.set(n.x * sgn, n.y * sgn, n.z * sgn).normalize(); squash.amt = Math.min(0.3, v * 0.03); squash.t = 0;
+  if (e.body === netBody) netAbsorb(ballBody);
+  if (e.body === floorBody || e.body === pitBody || e.body === beltBody || platformBodies.includes(e.body)) tone(120 + Math.random() * 30, 0.12, 'sine', Math.min(0.4, v * 0.05), 0, 70);
+});
+ballBody.type = CANNON.Body.KINEMATIC;
+world.addBody(ballBody);
+
+/* ================= ゲーム状態 ================= */
+const G = {
+  state: 'menu', mode: 'desktop', course: 'normal', grids: [], idx: -1, target: null, score: 0, perfects: 0,
+  timer: 0, time: 0, phase: 0, ballState: 'hidden', kickTime: 0, results: [], charging: false, chargeT: 0, power: 0,
+  aimCtrl: null, lastCount: 0, showPow: 0, lastPow: 0, rank: 0, best: 0, beltSpeed: 1.2, dirty: true, msg: null
+};
+let beltOn = false;
+
+function setBall(x, y, z) {
+  ballBody.type = CANNON.Body.KINEMATIC;
+  ballBody.position.set(x, y, z); ballBody.velocity.set(0, 0, 0); ballBody.angularVelocity.set(0, 0, 0); ballBody.quaternion.set(0, 0, 0, 1);
+  ballBody.aabbNeedsUpdate = true;
+}
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _up3 = new THREE.Vector3(0, 1, 0);
+function headWorld(out) {
+  if (renderer.xr.isPresenting) renderer.xr.getCamera().getWorldPosition(out); else camera.getWorldPosition(out);
+  return out;
+}
+function placeBall() {
+  let tx = rig.position.x, tz = rig.position.z - 0.45;
+  if (renderer.xr.isPresenting) {
+    headWorld(_v);
+    const fc = settings.mode === 'foot' ? footCtrl() : null;
+    if (fc) { fc.g.getWorldPosition(_v); tx = _v.x; tz = _v.z - 0.45; }
+    else {
+      const swing = settings.mode === 'swing';
+      const off = swing ? (settings.hand === 'left' ? -0.14 : settings.hand === 'right' ? 0.14 : 0) : 0;
+      tx = _v.x + off; tz = _v.z - (swing ? 0.42 : 0.55);
+    }
+    tx = rig.position.x + Math.max(-0.8, Math.min(0.8, tx - rig.position.x));
+    tz = Math.max(platZ() - PLAT_D / 2 + 0.25, Math.min(platZ() + PLAT_D / 2 - 0.25, tz));
+  }
+  setBall(tx, BALL_R + 0.001, tz);
+  tee.position.set(tx, 0.012, tz); tee.visible = true; ballMesh.visible = true;
+}
+function hideBall() { setBall(rig.position.x, -5, rig.position.z); ballMesh.visible = false; tee.visible = false; }
+
+/* --- フェード＆移動 --- */
+const fadeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false }));
+fadeMesh.renderOrder = 999; camera.add(fadeMesh);
+const fade = { t: 0, stage: 0, cb: null };
+function moveTo(i, cb) {
+  const x = platX(i);
+  if (Math.abs(rig.position.x - x) < 0.01) { cb && cb(); return; }
+  fade.stage = 1; fade.t = 0; fade.cb = () => { rig.position.x = x; cb && cb(); };
+  SFX.whoosh();
+}
+function updateFade(dt) {
+  if (!fade.stage) return;
+  fade.t += dt;
+  if (fade.stage === 1) { fadeMesh.material.opacity = Math.min(1, fade.t / 0.15); if (fade.t >= 0.15) { fade.cb && fade.cb(); fade.cb = null; fade.stage = 2; fade.t = 0; ctrls.forEach(c => c.hist.length = 0); } }
+  else { fadeMesh.material.opacity = Math.max(0, 1 - fade.t / 0.22); if (fade.t >= 0.22) fade.stage = 0; }
+}
+
+/* --- ターゲット ---
+   缶と板は「ボールが実際に触れる直前まで」ベルトに固定されたまま運ばれる（キネマティック）。
+   近くを通っただけでは切り替わらないので、当たっていないのに崩れることがない。 */
+let ballHitFlag = false;
+const ballPrev = new CANNON.Vec3();
+function spawnTarget(grid) {
+  const levels = gridToLevels(grid);
+  const { items } = computeLayout(levels);
+  const t = { items: [], cans: [], x: START_X, fallen: 0, points: 0, allDownAt: null, perfect: false, pending: 0, pendN: 0, pendPos: new THREE.Vector3(), pendColor: null, pendType: null, flushAt: 0 };
+  const colorOff = Math.floor(Math.random() * BOARD_COLORS.length);
+  let lvl = 0;
+  for (const it of items) {
+    let body, mesh, half;
+    const canMass = Math.max(1, +settings.canMass || 4);
+    if (it.kind === 'can') {
+      body = new CANNON.Body({ mass: canMass, material: MAT.can, shape: new CANNON.Cylinder(CAN_R, CAN_R, CAN_H, 14), linearDamping: 0.01, angularDamping: 0.05 });
+      mesh = new THREE.Mesh(canGeo, [canMats[it.type], capMat, capMat]);
+      half = new CANNON.Vec3(CAN_R, CAN_H / 2, CAN_R);
+    } else {
+      body = new CANNON.Body({ mass: BOARD_M, material: MAT.board, shape: new CANNON.Box(new CANNON.Vec3(it.w / 2, BOARD_T / 2, BOARD_D / 2)), linearDamping: 0.01, angularDamping: 0.05 });
+      mesh = new THREE.Mesh(unitBox, boardMats[(it.k + colorOff) % boardMats.length]);
+      mesh.scale.set(it.w, BOARD_T, BOARD_D);
+      half = new CANNON.Vec3(it.w / 2, BOARD_T / 2, BOARD_D / 2);
+    }
+    const rank = it.kind === 'can' ? 2 * levelOf(it, items) : 2 * it.k + 1;
+    const wy = BELT_TOP + it.ly;
+    body.type = CANNON.Body.KINEMATIC;
+    body.position.set(START_X + it.lx, wy, BELT_Z);
+    body.velocity.set(G.beltSpeed, 0, 0);
+    world.addBody(body);
+    mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+    const o = { body, mesh, kind: it.kind, type: it.type, mass: it.kind === 'can' ? canMass : BOARD_M, initY: wy, fallen: false, dyn: false, half, rank, t };
+    body.addEventListener('collide', e => {
+      const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+      if (it.kind === 'can' && v > 1.0) SFX.clank(Math.min(1, v / 5));
+      if (v > 2 && (e.body === floorBody || e.body === pitBody || e.body === beltBody)) SFX.thud(Math.min(1, v / 8));
+      if (e.body === netBody && v > 0.5) netAbsorb(body);
+      if (o.dyn) return;
+      if (e.body === ballBody) { activateItem(o); ballHitFlag = true; }
+      else if (e.body.type === CANNON.Body.DYNAMIC && e.body !== ballBody && v > 0.6) activateItem(o);
+    });
+    t.items.push(o); if (it.kind === 'can') t.cans.push(o);
+    mesh.position.copy(body.position);
+  }
+  return t;
+}
+function levelOf(it, items) {
+  // 缶の段番号：その缶より下にある板の数
+  return items.filter(b => b.kind === 'board' && b.ly < it.ly).length;
+}
+function makeDynamic(o) {
+  if (o.dyn) return; o.dyn = true;
+  const b = o.body; b.type = CANNON.Body.DYNAMIC; b.mass = o.mass; b.updateMassProperties();
+  b.velocity.set(G.beltSpeed, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp();
+}
+function activateItem(o) {
+  if (o.dyn) return;
+  makeDynamic(o);
+  // 固定された部品と動く部品が混ざると不自然な衝突が起きるので、ターゲット全体を同時に物理演算へ切り替える
+  for (const p of o.t.items) makeDynamic(p);
+}
+function removeTarget(t, keepBehind = false) {
+  if (!t) return;
+  for (const o of t.items) {
+    // ベルトの後ろに落ちたものは残してためる
+    if (keepBehind && o.dyn && o.body.position.z < BELT_Z - BELT_W / 2 && o.body.position.y > -1) { debris.push({ body: o.body, mesh: o.mesh, ball: false }); continue; }
+    world.removeBody(o.body); scene.remove(o.mesh);
+  }
+  trimDebris();
+}
+const debris = [], DEBRIS_MAX = 70;
+function trimDebris() { while (debris.length > DEBRIS_MAX) { const d = debris.shift(); world.removeBody(d.body); scene.remove(d.mesh); } }
+function clearDebris() { for (const d of debris) { world.removeBody(d.body); scene.remove(d.mesh); } debris.length = 0; }
+// 蹴ったボールがベルトの後ろへ行っていたら、そのまま残す（次のボールは新しく置く）
+function retireBall() {
+  if (ballBody.type !== CANNON.Body.DYNAMIC) return;
+  const p = ballBody.position;
+  const behind = p.z < BELT_Z - BELT_W / 2 || (p.z < BELT_Z + BELT_W / 2 && ballBody.velocity.z < -1 && p.y > BELT_TOP + 0.5);
+  if (!behind || p.y < -1) return;
+  const b = new CANNON.Body({ mass: BALL_M, material: MAT.ball, shape: new CANNON.Sphere(BALL_R), linearDamping: 0.08, angularDamping: 0.5 });
+  b.position.copy(p); b.velocity.copy(ballBody.velocity); b.angularVelocity.copy(ballBody.angularVelocity); b.quaternion.copy(ballBody.quaternion);
+  b.addEventListener('collide', e => { if (e.body === netBody && Math.abs(e.contact.getImpactVelocityAlongNormal()) > 0.5) netAbsorb(b); });
+  world.addBody(b);
+  const m = new THREE.Mesh(ballMesh.geometry, ballMesh.material); m.castShadow = true; scene.add(m);
+  debris.push({ body: b, mesh: m, ball: true }); trimDebris();
+}
+
+/* 物理ステップごとの処理：ベルト駆動・ボール接近判定・暴れ防止 */
+world.addEventListener('preStep', () => { ballPrev.copy(ballBody.velocity); });
+world.addEventListener('postStep', () => {
+  const h = world.dt || 1 / 120;
+  if (ballHitFlag) { ballHitFlag = false; ballBody.velocity.copy(ballPrev); }
+  // ベルト面は位置を固定したまま、速度だけ持たせる（缶や板は摩擦でベルトと一緒に動く）
+  beltBody.position.set(0, 0.05, BELT_Z); beltBody.previousPosition.copy(beltBody.position); beltBody.aabbNeedsUpdate = true;
+  beltBody.velocity.set(beltOn ? G.beltSpeed : 0, 0, 0);
+  if (beltOn) {
+    // ボールだけはベルト面との摩擦なしで、ゆるやかに流す
+    for (const c of world.contacts) {
+      if ((c.bi === beltBody && c.bj === ballBody) || (c.bj === beltBody && c.bi === ballBody)) { ballBody.velocity.x += (G.beltSpeed - ballBody.velocity.x) * Math.min(1, h * 3); break; }
+    }
+  }
+  for (const d of debris) if (!d.ball) d.body.velocity.y -= HEAVY_G * h;
+  // ゴールネットのように、網の近くでは手前へはね返る動きを消す
+  for (const b of world.bodies) {
+    if (b.type !== CANNON.Body.DYNAMIC || b.position.z > NET_Z + 0.9) continue;
+    if (b.velocity.z > 0) b.velocity.z = 0;
+  }
+  const t = G.target;
+  if (!t) return;
+  if (ballBody.type === CANNON.Body.DYNAMIC) {
+    const v = ballBody.velocity, bp = ballBody.position;
+    const px = bp.x + v.x * h * 1.5, py = bp.y + v.y * h * 1.5, pz = bp.z + v.z * h * 1.5;
+    for (const o of t.items) {
+      if (o.dyn) continue;
+      const q = o.body.position, hf = o.half;
+      const dx = Math.max(0, Math.abs(px - q.x) - hf.x), dy = Math.max(0, Math.abs(py - q.y) - hf.y), dz = Math.max(0, Math.abs(pz - q.z) - hf.z);
+      if (dx * dx + dy * dy + dz * dz < (BALL_R + 0.02) ** 2) activateItem(o);
+    }
+  }
+  for (const o of t.items) {
+    if (!o.dyn) continue;
+    const b = o.body; b.velocity.y -= HEAVY_G * h; // 大きな缶でも重さを感じるよう、缶と板だけ重力を強める
+    const sp = b.velocity.length(), av = b.angularVelocity.length();
+    if (sp > 20) b.velocity.scale(20 / sp, b.velocity);
+    if (av > 20) b.angularVelocity.scale(20 / av, b.angularVelocity);
+  }
+});
+
+/* --- ポップアップ・メッセージ --- */
+const popTexCache = {};
+function popTex(text, color) {
+  const k = text + color; if (popTexCache[k]) return popTexCache[k];
+  return popTexCache[k] = canvasTex(256, 128, (g, w, h) => { g.font = NUMFONT(76); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText(text, w / 2, h / 2); g.fillStyle = color; g.fillText(text, w / 2, h / 2); });
+}
+const pops = [];
+function popup(text, color, pos, scale = 0.6) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: popTex(text, color), transparent: true, depthTest: false }));
+  s.scale.set(scale * 2, scale, 1); s.position.copy(pos); s.renderOrder = 50; scene.add(s); pops.push({ s, t: 0 });
+}
+function updatePops(dt) {
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i]; p.t += dt; p.s.position.y += dt * 0.8; p.s.material.opacity = Math.max(0, 1 - Math.max(0, p.t - 0.6) / 0.6);
+    if (p.t > 1.2) { scene.remove(p.s); p.s.material.dispose(); pops.splice(i, 1); }
+  }
+}
+const msgCanvas = document.createElement('canvas'); msgCanvas.width = 1024; msgCanvas.height = 256;
+const msgTex = new THREE.CanvasTexture(msgCanvas); msgTex.colorSpace = THREE.SRGBColorSpace;
+const msgMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: msgTex, transparent: true, depthTest: false }));
+msgMesh.renderOrder = 60; msgMesh.visible = false; scene.add(msgMesh);
+function outlined(g, txt, x, y, font, fill, stroke, lw) {
+  g.font = font; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = stroke; g.strokeText(txt, x, y); g.fillStyle = fill; g.fillText(txt, x, y);
+}
+function beginMsg(dur, y) {
+  const g = msgCanvas.getContext('2d'); g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; g.textBaseline = 'middle';
+  msgTex.needsUpdate = true; G.msg = { t: 0, dur, y }; msgMesh.visible = true; return g;
+}
+// 文字 → 内側のフチ → 外側の銀色のフチ（三重）
+function silverText(g, txt, x, y, font, fill, mid, lwMid, lwOut) {
+  g.font = font; g.lineJoin = 'round';
+  const m = g.measureText(txt), top = y - (m.actualBoundingBoxAscent || 60), bot = y + (m.actualBoundingBoxDescent || 10);
+  const silver = g.createLinearGradient(0, top - lwOut, 0, bot + lwOut);
+  silver.addColorStop(0, '#ffffff'); silver.addColorStop(0.35, '#d5dae0'); silver.addColorStop(0.55, '#9aa3ad'); silver.addColorStop(0.75, '#e6e9ed'); silver.addColorStop(1, '#7d8690');
+  g.lineWidth = lwMid + lwOut * 2; g.strokeStyle = '#5b636c'; g.strokeText(txt, x, y);
+  g.lineWidth = lwMid + lwOut * 2 - 3; g.strokeStyle = silver; g.strokeText(txt, x, y);
+  g.lineWidth = lwMid; g.strokeStyle = mid; g.strokeText(txt, x, y);
+  g.fillStyle = fill; g.fillText(txt, x, y);
+}
+function showMsg(text, color = '#ffd21f', dur = 1.4, sub = '', y = 2.7, mid = null) {
+  const g = beginMsg(dur, y);
+  const font = /^[\x20-\x7e]+$/.test(text) ? NUMFONT(120) : FONT(100, 900);
+  if (mid) silverText(g, text, 512, sub ? 100 : 128, font, color, mid, 16, 9);
+  else outlined(g, text, 512, sub ? 100 : 128, font, color, '#000', 16);
+  if (sub) outlined(g, sub, 512, 210, FONT(54, 800), '#fff', '#000', 10);
+  hudMsg(text + (sub ? '  ' + sub : ''));
+}
+// PERFECT と、その右上に半分ほどの大きさで +50
+function showPerfect(bonus) {
+  const g = beginMsg(1.8, 2.7);
+  g.font = NUMFONT(130); const w = g.measureText('PERFECT').width;
+  const x = 512 - 50;
+  silverText(g, 'PERFECT', x, 150, NUMFONT(130), '#e8141e', '#ffa51f', 18, 9);
+  g.textAlign = 'left';
+  silverText(g, `+${bonus}`, x + w / 2 + 14, 62, NUMFONT(66), '#10358f', '#ffa51f', 11, 6);
+  hudMsg(`PERFECT +${bonus}`);
+}
+function updateMsg(dt) {
+  if (!G.msg) return;
+  G.msg.t += dt;
+  msgMesh.position.set(rig.position.x, G.msg.y, rig.position.z - 2.6);
+  msgMesh.material.opacity = Math.min(1, G.msg.t / 0.1) * Math.min(1, Math.max(0, (G.msg.dur - G.msg.t) / 0.3));
+  if (G.msg.t > G.msg.dur) { G.msg = null; msgMesh.visible = false; }
+}
+
+/* ================= 進行 ================= */
+function startGame() {
+  initAudio();
+  removeTarget(G.target); G.target = null; clearDebris();
+  buildCanMats(); layoutPlatforms();
+  Object.assign(G, { course: settings.course, grids: courseGrids(settings.course), idx: -1, score: 0, perfects: 0, results: [], rank: 0,
+    phase: 0, ballState: 'locked', charging: false, timer: 3.0, lastCount: 4, state: 'countdown', dirty: true });
+  G.best = (getScores(G.course)[0] || { score: 0 }).score;
+  G.beltSpeed = (END_X - START_X) / Math.max(4, settings.travel);
+  beltOn = true;
+  rig.position.x = platX(0); placeBall();
+}
+function spawnNext() {
+  G.idx++;
+  if (G.idx >= TARGETS) { finish(); return; }
+  G.target = spawnTarget(G.grids[G.idx]);
+  G.state = 'running'; G.phase = 0; G.dirty = true;
+  if (Math.abs(rig.position.x - platX(0)) > 0.01) moveTo(0, () => { placeBall(); G.ballState = 'ready'; });
+  else { placeBall(); G.ballState = 'ready'; }
+}
+function startPhase(i) {
+  G.ballState = 'moving'; hideBall();
+  moveTo(i, () => { placeBall(); G.ballState = 'ready'; G.dirty = true; });
+}
+function nextPhase() {
+  if (G.ballState === 'flying') retireBall();
+  G.phase++; G.charging = false; G.dirty = true;
+  if (G.phase < 3 && !(G.target && G.target.allDownAt)) startPhase(G.phase);
+  else { G.ballState = 'done'; hideBall(); }
+}
+function endTarget() {
+  const t = G.target;
+  if (t.pending > 0) commitPoints(t);
+  G.results.push({ points: t.points, perfect: t.perfect, fallen: t.fallen, total: t.cans.length, endT: nowS() });
+  if (G.ballState === 'flying') retireBall();
+  removeTarget(t); clearDebris(); G.target = null; G.dirty = true;
+  if (G.idx >= TARGETS - 1) { G.state = 'gap'; G.timer = 1.0; hideBall(); return; }
+  G.state = 'gap'; G.timer = settings.gap; G.phase = 0; G.ballState = 'locked';
+  moveTo(0, () => placeBall());
+}
+function finish() {
+  G.state = 'result'; G.ballState = 'hidden'; hideBall(); beltOn = false; G.dirty = true;
+  const entry = { name: settings.name || 'PLAYER', score: G.score, perfects: G.perfects, date: new Date().toLocaleDateString('ja-JP') };
+  G.rank = addScore(G.course, entry);
+  SFX.end();
+  showMsg('FINISH', '#e0262f', 2.5, G.rank === 1 ? 'ハイスコア更新！' : '', 1.35, '#ff8f8f');
+  if (G.mode === 'desktop') hint('クリックでもう一度 ・ Escでメニュー');
+  renderScores(); renderBest();
+}
+const canKick = () => G.state === 'running' && G.ballState === 'ready' && G.phase < 3 && !fade.stage;
+
+function launch(vel, src) {
+  if (!canKick()) return;
+  ballBody.type = CANNON.Body.DYNAMIC; ballBody.mass = BALL_M; ballBody.updateMassProperties();
+  ballBody.velocity.set(vel.x, vel.y, vel.z);
+  ballBody.angularVelocity.set(-vel.z * 2, 0, vel.x * 2); ballBody.wakeUp();
+  G.ballState = 'flying'; G.kickTime = G.time; G.charging = false; G.dirty = true; tee.visible = false;
+  G.lastPow = Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.y, vel.z) - 4) / 16)); G.showPow = 1.3;
+  SFX.kick(); if (src) pulse(src, 1.0, 90);
+}
+function aimLaunch(dir, power, src) {
+  if (dir.z > -0.15) return;
+  const speed = 6 + 12 * power;
+  launch(_v2.copy(dir).normalize().multiplyScalar(speed), src);
+}
+
+function updateGame(dt) {
+  G.time += dt;
+  if (G.state === 'countdown') {
+    G.timer -= dt; const n = Math.ceil(G.timer);
+    if (n !== G.lastCount && n > 0) { G.lastCount = n; SFX.beep(false); showMsg(String(n), '#ffffff', 0.8); }
+    if (G.timer <= 0) { SFX.beep(true); spawnNext(); showMsg('START', '#1f5fd6', 1.3, '', 2.7, '#8cbcff'); }
+  } else if (G.state === 'gap') {
+    G.timer -= dt; if (G.timer <= 0) spawnNext();
+  } else if (G.state === 'running') {
+    const t = G.target;
+    t.x += G.beltSpeed * dt;
+    if (G.phase < 3 && !t.allDownAt) {
+      if (G.ballState === 'flying' && G.time - G.kickTime > FLIGHT_T) nextPhase();
+    }
+    checkFallen(t);
+    if (t.pending > 0 && G.time >= t.flushAt) commitPoints(t);
+    if (t.x >= END_X || (t.allDownAt && G.time - t.allDownAt > 1.2)) endTarget();
+  }
+  if (G.charging) { G.chargeT += dt; G.power = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.chargeT / 0.8); }
+}
+const UP = new CANNON.Vec3(0, 1, 0), _cv = new CANNON.Vec3();
+const FLUSH_T = 0.4; // この時間内に続けて倒れた缶の得点はまとめて入る
+function commitPoints(t, bonus = 0) {
+  const add = t.pending + bonus;
+  if (t.pendN) { const n = t.pendN; popup('+' + t.pending, t.pendColor, new THREE.Vector3(t.pendPos.x / n, t.pendPos.y / n + 0.9, t.pendPos.z / n + 0.4), 0.8); }
+  t.pending = 0; t.pendN = 0; t.pendPos.set(0, 0, 0); t.pendColor = null;
+  if (!add) return;
+  t.points += add; G.score += add; SFX.point();
+  const n = nowS(); hudPopBox[G.idx] = n; hudPopTotal = n; G.dirty = true;
+}
+function checkFallen(t) {
+  for (const c of t.cans) {
+    if (c.fallen || !c.dyn) continue;
+    const b = c.body; b.quaternion.vmult(UP, _cv);
+    if (_cv.y < 0.6 || b.position.y < c.initY - 0.4 * SIZE || b.position.y < BELT_TOP - 0.05) {
+      c.fallen = true; t.fallen++;
+      // 倒れた缶の得点はいったん保留し、続けて倒れた分とまとめて入れる
+      const p = settings.pts[c.type] | 0;
+      if (p > 0) {
+        t.pending += p; t.pendN++; t.pendPos.x += b.position.x; t.pendPos.y += b.position.y; t.pendPos.z += b.position.z;
+        if (!t.pendColor || p >= (settings.pts[t.pendType] | 0)) { t.pendType = c.type; t.pendColor = c.type === 'G' ? '#ffd968' : c.type === 'B' ? '#8fb6ff' : '#ff6b74'; }
+        t.flushAt = G.time + FLUSH_T;
+      }
+      G.dirty = true;
+      if (t.fallen === t.cans.length && !t.perfect) {
+        t.perfect = true; t.allDownAt = G.time; G.perfects++;
+        const bonus = settings.perfect | 0; commitPoints(t, bonus);
+        SFX.perfect(); showPerfect(bonus);
+        ctrls.forEach(d => pulse(d.src, 0.6, 200));
+      }
+    }
+  }
+}
+
+/* ================= 得点ボード描画 ================= */
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+function drawBoard() { drawHUD(); drawInfo(); }
+/* ================= スコア表示（画面に固定：左上 1st〜6th、右上 合計） ================= */
+const nowS = () => performance.now() / 1000;
+const hudPopBox = [-9, -9, -9, -9, -9, -9]; let hudPopTotal = -9;
+// 得点が入ったとき：150% → 100% に約0.2秒で「着地」する
+const popScale = t0 => { const p = (nowS() - t0) / 0.2; return p >= 1 || p < 0 ? 1 : 1.5 - 0.5 * p * p; };
+const PR = 40; // 合計得点の拡大がはみ出しても切れないための余白
+const hudLC = document.getElementById('hudL'), hudRC = document.getElementById('hudR'), HUD_S = 2;
+const HL = { B: 60, Bc: 90, gap: 8, pad: 6 };
+const HLW = HL.pad * 2 + 5 * HL.B + HL.Bc + 5 * HL.gap, HLH = HL.pad * 2 + HL.Bc + 26, HRW = 200, HRH = 120, INFO_W = 250, INFO_H = 250, VRK = 0.26 / 250;
+for (const [c, w, h] of [[hudLC, HLW, HLH], [hudRC, HRW + PR * 2, HRH + PR * 2]]) { c.width = w * HUD_S; c.height = h * HUD_S; c.style.width = w + 'px'; c.style.height = h + 'px'; }
+const hudTexL = new THREE.CanvasTexture(hudLC), hudTexR = new THREE.CanvasTexture(hudRC);
+hudTexL.colorSpace = hudTexR.colorSpace = THREE.SRGBColorSpace;
+// VRでは視界の左上・右上に固定表示
+const hudMat = t => new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
+const hudPL = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5 * HLH / HLW), hudMat(hudTexL));
+const hudPR = new THREE.Mesh(new THREE.PlaneGeometry((HRW + PR * 2) * VRK, (HRH + PR * 2) * VRK), hudMat(hudTexR));
+hudPL.position.set(-0.3, 0.27 - 13 * 0.5 / HLW, -1.0); hudPR.position.set(0.53 - HRW * VRK / 2, 0.27, -1.0);
+hudPL.renderOrder = hudPR.renderOrder = 998; hudPL.visible = hudPR.visible = false;
+camera.add(hudPL, hudPR);
+function fitFont(g, txt, maker, size, maxW) { g.font = maker(size); const w = g.measureText(txt).width; if (w > maxW) { size *= maxW / w; g.font = maker(size); } return size; }
+function drawHUD() {
+  const playing = G.state !== 'menu' && G.state !== 'title';
+  hudPL.visible = hudPR.visible = renderer.xr.isPresenting && playing;
+  if (!playing) return;
+  const cur = G.state === 'running' ? G.idx : -1;
+  // --- 左上：1st〜6th ---
+  let g = hudLC.getContext('2d'); g.setTransform(HUD_S, 0, 0, HUD_S, 0, 0); g.clearRect(0, 0, HLW, HLH); g.lineJoin = 'miter';
+  let x = HL.pad;
+  for (let i = 0; i < TARGETS; i++) {
+    const big = i === cur, e = hudP[i] * hudP[i] * (3 - 2 * hudP[i]), sz = HL.B * (1 + (HL.Bc / HL.B - 1) * e), k = sz / HL.B, y = HL.pad, r = G.results[i];
+    // 左上の角を落とした五角形。面は白の半透明、フチは下の辺だけなし
+    const lw = 4 * k, x0 = x + lw / 2, y0 = y + lw / 2, x1 = x + sz - lw / 2, y1 = y + sz, cut = 13 * k;
+    g.beginPath(); g.moveTo(x0, y1); g.lineTo(x0, y0 + cut); g.lineTo(x0 + cut, y0); g.lineTo(x1, y0); g.lineTo(x1, y1); g.closePath();
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fill();
+    g.beginPath(); g.moveTo(x0, y1); g.lineTo(x0, y0 + cut); g.lineTo(x0 + cut, y0); g.lineTo(x1, y0); g.lineTo(x1, y1);
+    g.lineWidth = lw; g.strokeStyle = '#ff4fa3'; g.stroke();
+    // 「1st」：数字は赤・白フチ、st などは黒・白フチ、どちらも右下に黒い影
+    const num = ORD[i].slice(0, 1), suf = ORD[i].slice(1), lf = LABELFONT(12 * k), lx = x + 9 * k, ly = y + 6 * k, sh = 2 * k;
+    g.textAlign = 'left'; g.textBaseline = 'top'; g.font = lf; g.lineJoin = 'round';
+    const nw = g.measureText(num).width;
+    for (const [t, tx, col] of [[num, lx, '#e8141e'], [suf, lx + nw + 0.5 * k, '#111111']]) {
+      g.lineWidth = 3.5 * k; g.strokeStyle = '#000000'; g.strokeText(t, tx + sh, ly + sh); g.fillStyle = '#000000'; g.fillText(t, tx + sh, ly + sh);
+      g.strokeStyle = '#ffffff'; g.strokeText(t, tx, ly); g.fillStyle = col; g.fillText(t, tx, ly);
+    }
+    // プレイ中は得点が入るまで空欄。得点なしで終わったら 0.5秒かけて「0」を表示
+    const tp = big && G.target ? G.target.points : 0;
+    const v = r ? String(r.points) : (tp > 0 ? String(tp) : '');
+    const alpha = r && r.points === 0 ? Math.max(0, Math.min(1, (nowS() - r.endT) / 0.5)) : 1;
+    const perfect = (r && r.perfect) || (big && G.target && G.target.perfect);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const fs = fitFont(g, v, ORDFONT, 28 * k, sz - 18 * k), cx = x + sz / 2, cy = y + sz * 0.73, ps = popScale(hudPopBox[i]);
+    g.save(); g.globalAlpha = alpha; g.translate(cx, cy); g.scale(ps, ps);
+    if (perfect) {
+      g.lineWidth = fs * 0.3; g.strokeStyle = '#000000'; g.strokeText(v, 0, 0);
+      g.lineWidth = fs * 0.15; g.strokeStyle = '#ffffff'; g.strokeText(v, 0, 0);
+      g.fillStyle = '#ff1a1a'; g.fillText(v, 0, 0);
+    } else {
+      g.lineWidth = fs * 0.16; g.strokeStyle = '#1f4fd0'; g.strokeText(v, 0, 0);
+      g.fillStyle = '#ffffff'; g.fillText(v, 0, 0);
+    }
+    g.restore();
+    g.lineJoin = 'miter';
+    x += sz + HL.gap;
+  }
+  hudTexL.needsUpdate = true;
+  // --- 右上：合計得点（角のある二重の四角） ---
+  g = hudRC.getContext('2d'); g.setTransform(HUD_S, 0, 0, HUD_S, PR * HUD_S, PR * HUD_S); g.clearRect(-PR, -PR, HRW + PR * 2, HRH + PR * 2); g.lineJoin = 'miter';
+  const o = 4;
+  // 外：黄緑の枠 → 少し離れて黄色の枠 → 内側は白の半透明
+  g.lineWidth = 6; g.strokeStyle = '#9acd32'; g.strokeRect(o, o, HRW - 2 * o, HRH - 2 * o);
+  g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(o + 10, o + 10, HRW - 2 * o - 20, HRH - 2 * o - 20);
+  g.lineWidth = 5; g.strokeStyle = '#ffd21f'; g.strokeRect(o + 10, o + 10, HRW - 2 * o - 20, HRH - 2 * o - 20);
+  // 0〜99：横1.5倍、100〜999：横1.2倍、1000〜：等倍、収まらないときは長体
+  const txt = String(G.score), n = G.score, fs = 68;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.font = TOTALFONT(fs);
+  const tw = g.measureText(txt).width, maxW = HRW - 44;
+  const sx = Math.min((n < 100 ? 1.5 : n < 1000 ? 1.2 : 1) * 0.8, maxW / tw);
+  const cx = HRW / 2 - 4, cy = HRH / 2 + 2, sh = 4.5;
+  const ps = popScale(hudPopTotal);
+  g.save(); g.translate(cx, cy); g.scale(sx * ps, ps);
+  // 右下へのくっきりした影 → 細めの白縁 → 赤い数字
+  g.lineWidth = fs * 0.12; g.strokeStyle = '#4a1f00'; g.strokeText(txt, sh / sx, sh); g.fillStyle = '#4a1f00'; g.fillText(txt, sh / sx, sh);
+  g.strokeStyle = '#ffffff'; g.strokeText(txt, 0, 0); g.fillStyle = '#e8141e'; g.fillText(txt, 0, 0);
+  g.restore();
+  // 金色の「PTS」
+  g.textAlign = 'right'; g.textBaseline = 'bottom'; g.font = NUMFONT(17);
+  const gold = g.createLinearGradient(0, HRH - 35, 0, HRH - 16); gold.addColorStop(0, '#fff3a6'); gold.addColorStop(0.5, '#f2c230'); gold.addColorStop(1, '#a87400');
+  g.lineWidth = 4.5; g.strokeStyle = '#5a3c00'; g.strokeText('PTS', HRW - 19, HRH - 16); g.fillStyle = gold; g.fillText('PTS', HRW - 19, HRH - 16);
+  hudTexR.needsUpdate = true;
+}
+// 拡大の進み具合（0：通常 → 1：1.5倍）。約1秒かけて切り替える
+const hudP = [0, 0, 0, 0, 0, 0];
+function updateHudAnim(dt) {
+  const cur = G.state === 'running' ? G.idx : -1; let moving = false;
+  for (let i = 0; i < TARGETS; i++) {
+    const t = i === cur ? 1 : 0;
+    if (hudP[i] !== t) { hudP[i] = t > hudP[i] ? Math.min(1, hudP[i] + dt) : Math.max(0, hudP[i] - dt); moving = true; }
+    const r = G.results[i], n = nowS();
+    if (n - hudPopBox[i] < 0.25 || (r && r.points === 0 && n - r.endT < 0.6)) moving = true;
+  }
+  if (nowS() - hudPopTotal < 0.25) moving = true;
+  return moving;
+}
+/* --- 合計得点の下：操作説明・ランキングなど --- */
+const infoC = document.getElementById('hudI');
+infoC.width = INFO_W * HUD_S; infoC.height = INFO_H * HUD_S; infoC.style.width = INFO_W + 'px'; infoC.style.height = INFO_H + 'px'; infoC.style.top = (12 + HRH + 6) + 'px';
+const hudTexI = new THREE.CanvasTexture(infoC); hudTexI.colorSpace = THREE.SRGBColorSpace;
+const hudPI = new THREE.Mesh(new THREE.PlaneGeometry(INFO_W * VRK, INFO_H * VRK), hudMat(hudTexI));
+hudPI.position.set(0.53 - INFO_W * VRK / 2, 0.27 - HRH * VRK / 2 - 0.006 - INFO_H * VRK / 2, -1.0); hudPI.renderOrder = 998; hudPI.visible = false; camera.add(hudPI);
+function wrapText(g, text, maxW) {
+  const out = []; let line = '';
+  for (const ch of text) {
+    const t = line + ch;
+    if (g.measureText(t).width > maxW && line) { out.push(line.trimEnd()); line = ch === ' ' ? '' : ch; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function drawInfo() {
+  const show = G.state !== 'menu';
+  hudPI.visible = renderer.xr.isPresenting && show;
+  if (!show) return;
+  const vr = G.mode === 'vr', ck = G.state === 'title' ? settings.course : G.course;
+  const best = (getScores(ck)[0] || { score: 0 }).score;
+  const ctl = !vr ? 'マウスで狙う ・ 長押しでパワー ・ 離してキック ・ Escでメニュー'
+    : settings.mode === 'foot' ? '足のコントローラーでボールを蹴る ・ A/X：足の高さ合わせ ・ グリップ：ボールを置き直す ・ B/Y長押し：終了'
+    : settings.mode === 'swing' ? '腕を下ろして前へ振り抜いて蹴る ・ A/X：足の位置合わせ ・ グリップ：ボールを置き直す ・ B/Y長押し：終了'
+    : 'トリガー長押しでパワー、離してキック ・ グリップ：ボールを置き直す ・ B/Y長押し：終了';
+  const L = []; // [文字, 大きさ, 太さ, 色]
+  const dark = '#13204f', pink = '#d81b78', mut = '#3c4a80';
+  if (G.state === 'title') {
+    L.push(['KICKING SNIPER', 19, 900, pink], [`コース：${COURSES[ck]}`, 13, 700, dark], [`HIGH SCORE  ${best} PTS`, 13, 700, dark], ['トリガーでスタート', 16, 900, pink], [ctl, 12, 600, mut]);
+  } else if (G.state === 'result') {
+    L.push(['FINISH！', 18, 900, pink], [G.rank ? (G.rank === 1 ? 'ハイスコア更新！' : `ランキング ${G.rank} 位`) : 'ランク外', 14, 800, G.rank === 1 ? pink : dark], [`ランキング（${COURSES[ck]}）`, 12, 700, mut]);
+    getScores(ck).slice(0, 5).forEach((r, i) => L.push([`${i + 1}. ${r.name}　${r.score} PTS`, 13, i + 1 === G.rank ? 900 : 600, i + 1 === G.rank ? pink : dark]));
+    L.push([vr ? 'トリガー：もう一度 ・ B/Y長押し：終了' : 'クリック：もう一度 ・ Escでメニュー', 12, 700, mut]);
+  } else {
+    const t = G.target;
+    if (G.state === 'countdown') L.push(['まもなくスタート', 16, 900, pink]);
+    else {
+      L.push([`${ORD[Math.max(0, Math.min(TARGETS - 1, G.idx))]} TARGET`, 15, 900, dark]);
+      let rem = 0; for (let i = 0; i < 3; i++) if (!(G.phase > i || (G.phase === i && (G.ballState === 'flying' || G.ballState === 'done')))) rem++;
+      L.push([`残りキック ${'●'.repeat(rem)}${'○'.repeat(3 - rem)}${t ? `　倒した缶 ${t.fallen}/${t.cans.length}` : ''}`, 13, 700, dark]);
+    }
+    L.push([`${COURSES[ck]} ・ HIGH SCORE ${best} PTS`, 12, 600, mut], [ctl, 12, 600, mut]);
+  }
+  const g = infoC.getContext('2d'); g.setTransform(HUD_S, 0, 0, HUD_S, 0, 0); g.clearRect(0, 0, INFO_W, INFO_H);
+  const pad = 10, rows = [];
+  for (const [txt, sz, wt, col] of L) { g.font = FONT(sz, wt); for (const line of wrapText(g, txt, INFO_W - pad * 2)) rows.push([line, sz, wt, col]); }
+  const h = Math.min(INFO_H, pad * 2 + rows.reduce((a, r) => a + r[1] * 1.45, 0));
+  g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(0, 0, INFO_W, h); g.lineWidth = 2; g.strokeStyle = '#9acd32'; g.strokeRect(1, 1, INFO_W - 2, h - 2);
+  g.textAlign = 'left'; g.textBaseline = 'top'; let y = pad;
+  for (const [line, sz, wt, col] of rows) { if (y + sz > INFO_H) break; g.font = FONT(sz, wt); g.fillStyle = col; g.fillText(line, pad, y); y += sz * 1.45; }
+  hudTexI.needsUpdate = true;
+}
+let hudMsgTimer = null;
+function hudMsg(s) { if (G.mode !== 'desktop' || G.state === 'menu') return; const el = document.getElementById('hint'); el.textContent = s; clearTimeout(hudMsgTimer); hudMsgTimer = setTimeout(() => { if (G.state !== 'result') hint('マウスで狙う ・ 長押しでパワー ・ 離してキック ・ Escでメニュー'); }, 1600); }
+function hint(s) { document.getElementById('hint').textContent = s; }
+
+/* ================= VRコントローラー ================= */
+function makeCtrlModel() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.12, 12), new THREE.MeshStandardMaterial({ color: '#e8ebf5', roughness: 0.5 }));
+  body.rotation.x = Math.PI / 2 - 0.4; g.add(body);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 6, 20), new THREE.MeshStandardMaterial({ color: '#30365a' }));
+  ring.position.set(0, 0.03, -0.05); ring.rotation.x = 0.6; g.add(ring);
+  return g;
+}
+function makeShoe(color) {
+  const g = new THREE.Group();
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.28), new THREE.MeshStandardMaterial({ color: '#ffffff' })); sole.position.y = -0.04; g.add(sole);
+  const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.14, 4, 10), new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
+  up.rotation.x = Math.PI / 2; up.position.set(0, 0.0, 0.0); g.add(up);
+  const ank = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 12), new THREE.MeshStandardMaterial({ color })); ank.position.set(0, 0.06, 0.08); g.add(ank);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.visible = false; scene.add(g); return g;
+}
+const ctrls = [];
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i), gr = renderer.xr.getControllerGrip(i);
+  const model = makeCtrlModel(); gr.add(model); rig.add(c); rig.add(gr);
+  const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5 }));
+  ray.scale.z = 1.2; c.add(ray);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.012), new THREE.MeshBasicMaterial({ color: '#4ade80' }));
+  bar.position.set(0, 0.05, 0); bar.visible = false; c.add(bar);
+  const leg = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: '#ffffff', dashSize: 0.04, gapSize: 0.04, transparent: true, opacity: 0.35 }));
+  leg.frustumCulled = false; scene.add(leg); leg.visible = false;
+  const d = { c, g: gr, model, ray, bar, leg, src: null, hand: null, prev: [], hist: [], bHold: 0, bFired: false, shoe: makeShoe(i ? '#ff4fa3' : '#2fc6f6'), shoePos: new THREE.Vector3(), vel: new THREE.Vector3() };
+  c.addEventListener('connected', e => { d.src = e.data; d.hand = e.data.handedness; });
+  c.addEventListener('disconnected', () => { d.src = null; d.hand = null; d.shoe.visible = false; });
+  ctrls.push(d);
+}
+const kickMode = () => settings.mode === 'swing' || settings.mode === 'foot';
+const footActive = d => kickMode() && d.src && (settings.hand === 'both' || settings.hand === d.hand);
+const footCtrl = () => ctrls.find(c => footActive(c) && c.hand === (settings.hand === 'left' ? 'left' : 'right')) || ctrls.find(footActive);
+// 足もと（靴の中心）の高さ：足装着モードはコントローラーから少し下、手持ちスイングは腕の長さぶん下
+const footY = gy => gy - (settings.mode === 'foot' ? settings.footLift : settings.footOffset);
+
+function onTrigger(d, down) {
+  if (down) {
+    initAudio();
+    if (G.state === 'title' || G.state === 'result') { startGame(); return; }
+    if (settings.mode === 'aim' && canKick()) { G.charging = true; G.chargeT = 0; G.power = 0; G.aimCtrl = d; }
+  } else if (G.charging && G.aimCtrl === d) {
+    G.charging = false; d.bar.visible = false;
+    if (canKick()) { d.c.getWorldQuaternion(_q); aimLaunch(new THREE.Vector3(0, 0, -1).applyQuaternion(_q), G.power, d.src); }
+  }
+}
+function calibrate(d) {
+  if (settings.mode === 'foot') {
+    const fc = footCtrl(); if (!fc) { showMsg('足のコントローラーが見つかりません', '#ff6b74', 1.8); return; }
+    fc.g.getWorldPosition(_v);
+    settings.footLift = Math.min(0.4, Math.max(-0.1, _v.y - 0.08));
+    saveSettings(); syncControls(); showMsg('足の位置を合わせました', '#7ddc4c', 1.5); pulse(fc.src, 0.4, 60); return;
+  }
+  d.g.getWorldPosition(_v);
+  settings.footOffset = Math.min(1.2, Math.max(0.3, _v.y - BALL_R));
+  saveSettings(); syncControls();
+  showMsg('足の位置を合わせました', '#7ddc4c', 1.5); pulse(d.src, 0.4, 60);
+}
+function handleXR(dt) {
+  for (const d of ctrls) {
+    const src = d.src; if (!src || !src.gamepad) continue;
+    const b = src.gamepad.buttons, p = i => !!(b[i] && b[i].pressed);
+    const now = [p(0), p(1), p(4), p(5)];
+    const dn = i => now[i] && !d.prev[i], up = i => !now[i] && d.prev[i];
+    if (dn(0)) onTrigger(d, true); if (up(0)) onTrigger(d, false);
+    if (dn(1) && G.ballState === 'ready' && !fade.stage) placeBall();
+    if (dn(2)) calibrate(d);
+    if (now[3]) { d.bHold += dt; if (d.bHold > 1.0 && !d.bFired) { d.bFired = true; exitVR(); } } else { d.bHold = 0; d.bFired = false; }
+    d.prev = now;
+  }
+}
+const assistBlend = 0.45;
+function updateFeet(dt) {
+  const ready = canKick();
+  for (const d of ctrls) {
+    const on = renderer.xr.isPresenting && footActive(d) && G.state !== 'menu';
+    const onFoot = on && settings.mode === 'foot';
+    d.shoe.visible = on; d.leg.visible = on && !onFoot; d.model.visible = !onFoot;
+    d.ray.visible = renderer.xr.isPresenting && !onFoot && (settings.mode === 'aim' || G.state === 'title' || G.state === 'result');
+    if (!on) { d.hist.length = 0; continue; }
+    d.g.getWorldPosition(_v);
+    const fy = footY(_v.y);
+    d.shoePos.set(_v.x, Math.max(0.06, fy), _v.z);
+    d.shoe.position.copy(d.shoePos);
+    const lp = d.leg.geometry.attributes.position; lp.setXYZ(0, _v.x, _v.y, _v.z); lp.setXYZ(1, d.shoePos.x, d.shoePos.y + 0.08, d.shoePos.z); lp.needsUpdate = true; d.leg.computeLineDistances();
+    d.hist.push({ x: d.shoePos.x, y: fy, z: d.shoePos.z, t: G.time });
+    while (d.hist.length > 2 && G.time - d.hist[0].t > 0.06) d.hist.shift();
+    const h0 = d.hist[0], h1 = d.hist[d.hist.length - 1], tt = h1.t - h0.t;
+    if (tt > 0.005) d.vel.set((h1.x - h0.x) / tt, (h1.y - h0.y) / tt, (h1.z - h0.z) / tt); else d.vel.set(0, 0, 0);
+    if (!ready) continue;
+    const bp = ballBody.position;
+    const dist = Math.hypot(d.shoePos.x - bp.x, fy - bp.y, d.shoePos.z - bp.z);
+    const sp = d.vel.length(), fwd = -d.vel.z;
+    if (dist < BALL_R + 0.14 && sp > 1.0 && sp < 30 && fwd > 0.5) {
+      const hv = Math.hypot(d.vel.x, d.vel.z);
+      let yaw = Math.atan2(d.vel.x, -d.vel.z);
+      yaw = Math.max(-0.8, Math.min(0.8, yaw));
+      if (settings.assist && G.target) {
+        const want = Math.atan2(G.target.x + G.beltSpeed * 0.5 - bp.x, -(BELT_Z - bp.z));
+        yaw += (want - yaw) * assistBlend;
+      }
+      let loft = Math.atan2(d.vel.y, hv) + settings.loft * DEG;
+      loft = Math.max(3 * DEG, Math.min(55 * DEG, loft));
+      const speed = Math.max(4, Math.min(22, sp * (settings.mode === 'foot' ? settings.footPower : settings.power)));
+      launch(new THREE.Vector3(Math.sin(yaw) * Math.cos(loft), Math.sin(loft), -Math.cos(yaw) * Math.cos(loft)).multiplyScalar(speed), d.src);
+    }
+  }
+}
+
+/* --- VR用の縦型・台形パワーゲージ（ボールの右横に立つ） --- */
+const GH = 0.55, GWB = 0.06, GWT = 0.24;
+const vrGauge = new THREE.Group(); vrGauge.visible = false; scene.add(vrGauge);
+const gOutline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(-GWB / 2, 0, 0), new THREE.Vector3(GWB / 2, 0, 0), new THREE.Vector3(GWT / 2, GH, 0), new THREE.Vector3(-GWT / 2, GH, 0)]), new THREE.LineBasicMaterial({ color: '#ffffff' }));
+const gBack = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+const gFill = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#4ade80', side: THREE.DoubleSide }));
+function trap(geo, h) {
+  const wt = GWB + (GWT - GWB) * h;
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([-GWB / 2, 0, 0, GWB / 2, 0, 0, wt / 2, GH * h, 0, -wt / 2, GH * h, 0], 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3]); geo.attributes.position.needsUpdate = true; geo.computeBoundingSphere();
+}
+trap(gBack.geometry, 1); gFill.position.z = 0.002; vrGauge.add(gBack, gFill, gOutline);
+function updateVRGauge(p) {
+  const on = renderer.xr.isPresenting && G.state === 'running' && (G.charging || G.showPow > 0 || (settings.mode === 'aim' && canKick()));
+  vrGauge.visible = on; if (!on) return;
+  vrGauge.position.set(tee.position.x + 0.7, 0.75, tee.position.z - 0.25);
+  trap(gFill.geometry, Math.max(0.001, p)); gFill.material.color.setHSL(0.33 - 0.33 * p, 0.9, 0.55);
+}
+
+/* --- 軌道ガイド --- */
+const arcN = 80;
+const arcGeo = new THREE.BufferGeometry(); arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arcN * 3), 3));
+const arc = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }));
+arc.frustumCulled = false; arc.visible = false; scene.add(arc);
+function drawArc(dir, power) {
+  if (settings.guide === 'none' || dir.z > -0.15) { arc.visible = false; return; }
+  const sp = 6 + 12 * power, v = dir.clone().normalize().multiplyScalar(sp), p = new THREE.Vector3(ballBody.position.x, ballBody.position.y, ballBody.position.z);
+  const pos = arcGeo.attributes.position; const maxDist = settings.guide === 'short' ? 1.4 : 9; const z0 = p.z; let n = 0;
+  for (; n < arcN; n++) {
+    pos.setXYZ(n, p.x, p.y, p.z);
+    p.addScaledVector(v, 0.016); v.y -= 9.82 * 0.016;
+    if (p.y < -0.3 || z0 - p.z > maxDist) { n++; break; }
+  }
+  arcGeo.setDrawRange(0, n); pos.needsUpdate = true;
+  arc.material.color.setHSL(0.33 - 0.33 * power, 0.9, 0.55); arc.visible = true;
+}
+
+/* ================= デスクトップ入力 ================= */
+const mouse = new THREE.Vector2(0, 0), ray = new THREE.Raycaster();
+const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -BELT_Z);
+function desktopDir() {
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.ray.intersectPlane(aimPlane, new THREE.Vector3());
+  if (!hit) return null;
+  return hit.sub(new THREE.Vector3(ballBody.position.x, ballBody.position.y, ballBody.position.z)).normalize();
+}
+renderer.domElement.addEventListener('pointermove', e => { mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (G.mode !== 'desktop' || G.state === 'menu' || renderer.xr.isPresenting) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  initAudio();
+  if (G.state === 'result') { startGame(); return; }
+  if (canKick()) { G.charging = true; G.chargeT = 0; G.power = 0; G.aimCtrl = 'mouse'; }
+});
+addEventListener('pointerup', () => {
+  if (G.charging && G.aimCtrl === 'mouse') { G.charging = false; const d = desktopDir(); if (d && canKick()) aimLaunch(d, G.power, null); }
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && G.mode === 'desktop' && G.state !== 'menu') toMenu(); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+/* ================= メインループ ================= */
+const clock = new THREE.Clock();
+let boardTimer = 0;
+const gaugeEl = document.getElementById('gfill');
+function frame() {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  if (renderer.xr.isPresenting) handleXR(dt);
+  updateGame(dt);
+  updateFeet(dt);
+  world.step(1 / 120, dt, 6);
+  // 同期
+  if (G.target) for (const o of G.target.items) { o.mesh.position.copy(o.body.position); o.mesh.quaternion.copy(o.body.quaternion); }
+  for (const d of debris) { d.mesh.position.copy(d.body.position); d.mesh.quaternion.copy(d.body.quaternion); }
+  ballGroup.position.copy(ballBody.position);
+  squash.t += dt; const sq = squash.amt * Math.exp(-squash.t * 9) * Math.cos(squash.t * 40);
+  ballGroup.quaternion.setFromUnitVectors(_up3, squash.n);
+  ballGroup.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+  ballMesh.quaternion.copy(ballGroup.quaternion).invert().multiply(_q.set(ballBody.quaternion.x, ballBody.quaternion.y, ballBody.quaternion.z, ballBody.quaternion.w));
+  if (beltOn) beltTex.offset.x -= G.beltSpeed / ARROW_P * dt;
+  platforms.forEach((p, i) => { const on = G.state === 'running' && G.phase === i; p.ring.material.opacity = on ? 0.6 + 0.4 * Math.sin(G.time * 8) : 0.12; p.ring.material.color.set(on ? '#ffd21f' : '#ffffff'); });
+  updateFade(dt); updatePops(dt); updateMsg(dt);
+  if (updateHudAnim(dt)) G.dirty = true;
+  // ガイドとゲージ
+  const aiming = canKick() && (G.mode === 'desktop' || settings.mode === 'aim');
+  if (aiming) {
+    let dir = null, pw = G.charging ? G.power : 0.5;
+    if (G.mode === 'desktop') dir = desktopDir();
+    else { const d = G.charging && G.aimCtrl && G.aimCtrl.c ? G.aimCtrl : ctrls.find(c => c.src && c.hand === (settings.hand === 'left' ? 'left' : 'right')) || ctrls.find(c => c.src); if (d) { d.c.getWorldQuaternion(_q); dir = new THREE.Vector3(0, 0, -1).applyQuaternion(_q); } }
+    if (dir) drawArc(dir, pw); else arc.visible = false;
+  } else arc.visible = false;
+  ctrls.forEach(d => { d.bar.visible = G.charging && G.aimCtrl === d; if (d.bar.visible) { d.bar.scale.x = 0.05 + G.power * 1.5; d.bar.material.color.setHSL(0.33 - 0.33 * G.power, 0.9, 0.55); } });
+  document.getElementById('gauge').style.display = G.mode === 'desktop' && G.state !== 'menu' && G.state !== 'result' ? 'block' : 'none';
+  if (G.showPow > 0) G.showPow -= dt;
+  const gp = G.charging ? G.power : G.showPow > 0 ? G.lastPow : 0;
+  gaugeEl.setAttribute('y', 272 - gp * 262); gaugeEl.setAttribute('height', gp * 262);
+  updateVRGauge(gp);
+  if (!renderer.xr.isPresenting) {
+    if (G.state === 'menu') { const a = G.time * 0.08; camera.position.set(Math.sin(a) * 1.2, 2.0, 1.6); camera.lookAt(Math.sin(a) * 0.8, 1.8, -5); G.time += dt; rig.position.x = 0; }
+    else { camera.position.set(0, 2.0, 2.4); camera.lookAt(rig.position.x, 1.5, BELT_Z); }
+  }
+  boardTimer -= dt;
+  if (G.dirty || boardTimer <= 0) { drawBoard(); G.dirty = false; boardTimer = 0.25; }
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+
+/* ================= モード切替 ================= */
+const menuEl = document.getElementById('menu');
+function showGameUI(on) {
+  menuEl.style.display = on ? 'none' : 'block';
+  document.getElementById('hint').style.display = 'none';
+  hudLC.style.display = hudRC.style.display = infoC.style.display = on && G.mode === 'desktop' ? 'block' : 'none';
+  renderer.domElement.style.cursor = on ? 'crosshair' : '';
+}
+function toMenu() {
+  removeTarget(G.target); G.target = null; clearDebris(); beltOn = false; G.charging = false;
+  G.state = 'menu'; G.mode = 'desktop'; hideBall(); arc.visible = false; G.msg = null; msgMesh.visible = false;
+  fade.stage = 0; fadeMesh.material.opacity = 0; G.dirty = true;
+  showGameUI(false); renderScores(); renderBest();
+}
+function exitVR() { const s = renderer.xr.getSession(); if (s) s.end(); }
+renderer.xr.addEventListener('sessionend', () => { toMenu(); });
+document.getElementById('btnDesk').addEventListener('click', () => {
+  readPlayForm(); initAudio(); G.mode = 'desktop'; showGameUI(true); hint('マウスで狙う ・ 長押しでパワー ・ 離してキック ・ Escでメニュー'); startGame();
+});
+document.getElementById('btnVR').addEventListener('click', async () => {
+  readPlayForm(); initAudio();
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    await renderer.xr.setSession(session);
+    G.mode = 'vr'; showGameUI(true);
+    removeTarget(G.target); G.target = null;
+    G.state = 'title'; G.dirty = true; layoutPlatforms(); rig.position.x = platX(1); hideBall();
+  } catch (e) {
+    document.getElementById('vrStatus').textContent = 'VRを開始できませんでした：' + (e && e.message ? e.message : e);
+  }
+});
+(async () => {
+  const st = document.getElementById('vrStatus'), btn = document.getElementById('btnVR');
+  let ok = false;
+  try { ok = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch (e) { ok = false; }
+  btn.disabled = !ok;
+  st.textContent = ok ? 'VR対応ブラウザです。ヘッドセットを着けて「VRで遊ぶ」を押してください。プレイエリアは1m四方程度で遊べます。'
+    : 'このブラウザ（または埋め込み表示）ではVRが使えません。Meta Questのブラウザでページを単独で開くと「VRで遊ぶ」が押せるようになります。今はマウスで試せます。';
+})();
+
+/* ================= メニューUI ================= */
+const $ = id => document.getElementById(id);
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + b.dataset.tab));
+  if (b.dataset.tab === 'scores') renderScores();
+}));
+const courseOpts = Object.entries(COURSES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('pCourse').innerHTML = courseOpts; $('sCourse').innerHTML = courseOpts;
+$('pName').value = settings.name; $('pCourse').value = settings.course; $('sCourse').value = settings.course;
+function readPlayForm() { settings.name = $('pName').value.trim().slice(0, 12) || 'PLAYER'; settings.course = $('pCourse').value; saveSettings(); }
+$('pName').addEventListener('change', readPlayForm);
+$('pCourse').addEventListener('change', () => { readPlayForm(); renderBest(); G.dirty = true; });
+function renderBest() { const s = getScores(settings.course)[0]; $('pBest').textContent = s ? `このコースのハイスコア：${s.score} PTS（${s.name}）` : 'このコースのハイスコアはまだありません'; }
+renderBest();
+
+// ポイント・時間
+const numFields = [['ptS', () => settings.pts.S, v => settings.pts.S = v], ['ptR', () => settings.pts.R, v => settings.pts.R = v], ['ptB', () => settings.pts.B, v => settings.pts.B = v],
+  ['ptG', () => settings.pts.G, v => settings.pts.G = v], ['ptP', () => settings.perfect, v => settings.perfect = v],
+  ['tTravel', () => settings.travel, v => settings.travel = Math.min(40, Math.max(6, v))], ['tGap', () => settings.gap, v => settings.gap = Math.min(10, Math.max(0, v))],
+  ['tDist', () => settings.beltDist, v => settings.beltDist = Math.min(12, Math.max(1.5, v))],
+  ['tSpacing', () => settings.spacing, v => settings.spacing = Math.min(5, Math.max(2.4, v))], ['tMass', () => settings.canMass, v => settings.canMass = Math.min(25, Math.max(2, v))]];
+function syncNums() { numFields.forEach(([id, get]) => $(id).value = get()); }
+numFields.forEach(([id, get, set]) => $(id).addEventListener('change', () => { const v = parseFloat($(id).value); if (!isNaN(v)) set(id.startsWith('pt') ? Math.max(0, Math.round(v)) : v); saveSettings(); syncNums(); layoutPlatforms(); renderEditor(); }));
+$('ptReset').addEventListener('click', () => { settings.pts = { ...DEFAULTS.pts }; settings.perfect = DEFAULTS.perfect; settings.travel = DEFAULTS.travel; settings.gap = DEFAULTS.gap; settings.spacing = DEFAULTS.spacing; settings.beltDist = DEFAULTS.beltDist; settings.canMass = DEFAULTS.canMass; saveSettings(); syncNums(); layoutPlatforms(); renderEditor(); });
+syncNums();
+
+// 操作設定
+function syncControls() {
+  $('cMode').value = settings.mode; $('cHand').value = settings.hand; $('cPower').value = settings.power; $('cLoft').value = settings.loft; $('cFoot').value = settings.footOffset;
+  $('cGuide').value = settings.guide; $('cAssist').checked = settings.assist; $('cSound').checked = settings.sound;
+  $('cFootPower').value = settings.footPower; $('cLift').value = settings.footLift;
+  $('cFootPowerV').textContent = '×' + (+settings.footPower).toFixed(1); $('cLiftV').textContent = (+settings.footLift).toFixed(2) + ' m';
+  $('cPowerV').textContent = '×' + (+settings.power).toFixed(1); $('cLoftV').textContent = settings.loft + '°'; $('cFootV').textContent = (+settings.footOffset).toFixed(2) + ' m';
+}
+const ctlMap = { cMode: ['mode', v => v], cHand: ['hand', v => v], cPower: ['power', parseFloat], cLoft: ['loft', parseFloat], cFoot: ['footOffset', parseFloat], cGuide: ['guide', v => v], cFootPower: ['footPower', parseFloat], cLift: ['footLift', parseFloat] };
+for (const [id, [k, f]] of Object.entries(ctlMap)) $(id).addEventListener('input', () => { settings[k] = f($(id).value); saveSettings(); syncControls(); G.dirty = true; });
+$('cAssist').addEventListener('change', () => { settings.assist = $('cAssist').checked; saveSettings(); });
+$('cSound').addEventListener('change', () => { settings.sound = $('cSound').checked; saveSettings(); });
+syncControls();
+
+// ハイスコア
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function renderScores() {
+  const list = getScores($('sCourse').value);
+  $('sBody').innerHTML = list.length ? list.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.name)}</td><td class="n">${s.score | 0}</td><td class="n">${s.perfects | 0}</td><td>${esc(s.date || '')}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="note">まだ記録がありません</td></tr>';
+}
+$('sCourse').addEventListener('change', renderScores);
+$('sReset').addEventListener('click', () => {
+  const b = $('sReset');
+  if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'もう一度押すと消去します'; setTimeout(() => { b.dataset.confirm = ''; b.textContent = 'このコースの記録を消す'; }, 3000); return; }
+  lsSet('hs_' + $('sCourse').value, []); b.dataset.confirm = ''; b.textContent = 'このコースの記録を消す'; renderScores(); renderBest(); G.dirty = true;
+});
+renderScores();
+
+// 配置エディター
+let paint = 'R';
+function allowedTypes() { return $('eCourse').value === 'normal' ? ['.', 'S', 'R'] : ['.', 'S', 'R', 'B', 'G']; }
+function renderPalette() {
+  const al = allowedTypes(); if (!al.includes(paint)) paint = 'R';
+  $('palette').innerHTML = al.map(t => `<button class="btn" data-p="${t}" aria-pressed="${t === paint}" style="${t === paint ? 'outline:3px solid #ffd21f;' : ''}display:flex;align-items:center;gap:6px">
+    <span style="width:18px;height:18px;border-radius:50%;display:inline-block;background:${t === '.' ? 'transparent' : TYPES[t].css};border:2px solid ${t === '.' ? '#7a84b8' : '#fff3'}"></span>${t === '.' ? '消す' : TYPES[t].label}${t !== '.' ? ` ${settings.pts[t]}` : ''}</button>`).join('');
+  $('palette').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { paint = b.dataset.p; renderPalette(); }));
+}
+function drawPreview(cv, grid, ti) {
+  const levels = gridToLevels(grid), { items, height } = computeLayout(levels);
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H); g.fillStyle = '#0b1130'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#30364a'; g.fillRect(0, H - 10, W, 10);
+  const sc = Math.min((H - 20) / 6.4, (W - 10) / 2.8), cx = W / 2, by = H - 10;
+  for (const it of items) {
+    if (it.kind === 'can') {
+      g.fillStyle = TYPES[it.type].css; g.fillRect(cx + (it.lx - CAN_R) * sc, by - (it.ly + CAN_H / 2) * sc, CAN_R * 2 * sc, CAN_H * sc);
+      if (it.type !== 'S') { g.fillStyle = '#fff'; g.font = ROUNDFONT(Math.max(6, Math.round(CAN_R * 2 * sc * 0.6))); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(settings.pts[it.type], cx + it.lx * sc, by - it.ly * sc); }
+    } else { g.fillStyle = BOARD_COLORS[(it.k + ti) % BOARD_COLORS.length]; g.fillRect(cx + (it.lx - it.w / 2) * sc, by - (it.ly + BOARD_T / 2) * sc, it.w * sc, Math.max(2, BOARD_T * sc)); }
+  }
+  if (!items.length) { g.fillStyle = '#7a84b8'; g.font = '14px system-ui'; g.textAlign = 'center'; g.fillText('缶がありません', W / 2, H / 2); }
+}
+function renderEditor() {
+  const ck = $('eCourse').value, grids = layouts[ck];
+  renderPalette();
+  $('editor').innerHTML = grids.map((grid, ti) => `<div style="background:#0e1536;border:1px solid var(--line);border-radius:12px;padding:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>ターゲット ${ti + 1}</b><span class="note" id="info${ti}"></span></div>
+    <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start">
+     <div style="display:grid;grid-template-columns:repeat(5,26px);gap:4px">${grid.map((row, r) => [...row].map((ch, c) =>
+      `<button data-t="${ti}" data-r="${r}" data-c="${c}" aria-label="${5 - r}段目 ${c + 1}列" style="width:26px;height:26px;border-radius:6px;border:1px solid #2b3a78;cursor:pointer;background:${ch === '.' ? '#141c44' : TYPES[ch].css}"></button>`).join('')).join('')}</div>
+     <canvas width="110" height="176" id="pv${ti}" style="border-radius:8px;flex:none"></canvas>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-rnd="${ti}">ランダム</button><button class="btn" data-clr="${ti}">空にする</button></div>
+    <div id="warn${ti}"></div></div>`).join('');
+  grids.forEach((g, ti) => updateCard(ti));
+  $('editor').querySelectorAll('button[data-r]').forEach(b => b.addEventListener('click', () => {
+    const ti = +b.dataset.t, r = +b.dataset.r, c = +b.dataset.c, row = grids[ti][r];
+    grids[ti][r] = row.slice(0, c) + paint + row.slice(c + 1);
+    b.style.background = paint === '.' ? '#141c44' : TYPES[paint].css; saveLayouts(); updateCard(ti);
+  }));
+  $('editor').querySelectorAll('button[data-rnd]').forEach(b => b.addEventListener('click', () => { grids[+b.dataset.rnd] = randomGrid(ck === 'special', +b.dataset.rnd); saveLayouts(); renderEditor(); }));
+  $('editor').querySelectorAll('button[data-clr]').forEach(b => b.addEventListener('click', () => { grids[+b.dataset.clr] = ['.....', '.....', '.....', '.....', '.....']; saveLayouts(); renderEditor(); }));
+}
+function updateCard(ti) {
+  const grid = layouts[$('eCourse').value][ti], levels = gridToLevels(grid);
+  drawPreview($('pv' + ti), grid, ti);
+  const cans = levels.flat(), max = cans.reduce((s, c) => s + (settings.pts[c.type] | 0), 0) + (cans.length ? settings.perfect : 0);
+  $('info' + ti).textContent = `缶${cans.length}個・最大${max} PTS`;
+  const w = stabilityWarnings(levels);
+  if (!cans.length) w.push('缶が1つもありません（このターゲットは空で流れます）');
+  $('warn' + ti).innerHTML = w.length ? w.map(s => `<div class="warn">⚠ ${s}</div>`).join('') : '<div class="ok">バランスOK</div>';
+}
+$('eCourse').addEventListener('change', renderEditor);
+$('eReset').addEventListener('click', () => { const ck = $('eCourse').value; layouts[ck] = cloneGrids(PRESETS[ck]); saveLayouts(); renderEditor(); });
+$('eRandom').addEventListener('click', () => { const ck = $('eCourse').value; layouts[ck] = Array.from({ length: 6 }, (_, i) => randomGrid(ck === 'special', i)); saveLayouts(); renderEditor(); });
+$('eClear').addEventListener('click', () => { const ck = $('eCourse').value; layouts[ck] = Array.from({ length: 6 }, () => ['.....', '.....', '.....', '.....', '.....']); saveLayouts(); renderEditor(); });
+renderEditor();
+
+// テスト用フック
+window.__game = { G, settings, startGame, world, ballBody, aimLaunch, canKick, spawnTarget, removeTarget, activateItem, courseGrids, showMsg, showPerfect, debris, setBelt: v => { beltOn = v; } };
+</script>
+</body>
+</html>
